@@ -109,6 +109,14 @@ export function FileProblemsBoxes(props: { token: number }) {
             TVDB renumbered these: each file's title names another, still empty episode of the same series. Applying re-maps and
             renames them in Sonarr. Nothing is deleted.
           </div>
+          <For each={[...new Map(data().misplaced.filter(move => move.renumberedBefore).map(move => [move.series.id, move])).values()]}>
+            {move => (
+              <div class="dim" style={{ "font-size": "12px", color: "var(--warn, #d9a441)" }}>
+                {move.series.title} was already re-mapped to another season on {new Date(move.renumberedBefore!).toLocaleDateString()}. TVDB
+                editors may be switching its numbering back and forth: check TVDB, or wait a day before applying in case it flips again.
+              </div>
+            )}
+          </For>
           <table class="table">
             <tbody>
               <For each={data().misplaced}>

@@ -45,7 +45,9 @@ export function watchable(episode, wanted) {
 // `series` are Sonarr's anime series, `episodesBySeries` maps a series id to its episodes (with the
 // file fields from sonarr.episodes), `shokoFiles` is every file Shoko knows (one entry per
 // location), `torrents` is qBittorrent's list.
-export function findFileProblems({ series, episodesBySeries, shokoFiles, torrents, wanted, shokoEpisodes = new Map() }) {
+// `diskFiles` (series id -> [{ path }], Sonarr's folder scan) and `lastSeasonMoves` (series id -> ISO
+// date of the last re-map to another season folder) are optional.
+export function findFileProblems({ series, episodesBySeries, shokoFiles, torrents, wanted, shokoEpisodes = new Map(), diskFiles = new Map(), lastSeasonMoves = new Map() }) {
   const byFolder = new Map(series.map(item => [folderKey(item.path), item]));
   const torrentByName = new Map();
   for (const torrent of torrents) {
@@ -162,6 +164,23 @@ export function findFileProblems({ series, episodesBySeries, shokoFiles, torrent
     misplaced.push({ series: file.series, path: `${norm(owner.path)}/${inside}`, title: episodeTitleFrom(file.name), from: null,
       to: label(target.seasonNumber, target.episodeNumber), toEpisodeId: target.id });
   }
+  // The same from Sonarr's scan of the folder, for files Shoko has not seen in their new place yet.
+  for (const [seriesId, files] of diskFiles) {
+    const owner = seriesById.get(seriesId);
+    if (!owner) continue;
+    const episodes = episodesBySeries.get(seriesId) || [];
+    const tracked = new Set(episodes.filter(item => item.relativePath).map(item => tailOf(item.relativePath)));
+    for (const file of files) {
+      const path = norm(file.path);
+      if (tracked.has(tailOf(path)) || misplaced.some(move => tailOf(move.path) === tailOf(path))) continue;
+      const title = episodeTitleFrom(nameOf(path));
+      const target = title ? episodeByTitle(title, episodes) : null;
+      if (!target || target.relativePath || misplaced.some(move => move.toEpisodeId === target.id)) continue;
+      misplaced.push({ series: { id: owner.id, title: owner.title }, path, title, from: null,
+        to: label(target.seasonNumber, target.episodeNumber), toEpisodeId: target.id });
+    }
+  }
+  for (const move of misplaced) move.renumberedBefore = lastSeasonMoves.get(move.series.id) ?? null;
 
   const unwatchable = [];
   for (const item of series) {

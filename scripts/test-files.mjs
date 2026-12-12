@@ -103,5 +103,30 @@ check("another wanted language counts", watchable({ subtitles: "rum", audioLangu
     report.unwatchable[0].release.includes("绿茶"));
 }
 
+console.log("renumbering (Link Click, TVDB moving the 2026 season from S3 back to S4)");
+{
+  const T = ["The Forgotten Past", "The Caged Beast", "Bloodbath in Laos", "JAE", "Welcome Banquet", "Testing the Waters",
+    "Chinatown Investigation", "Blood-Red Storm", "Confession", "Misplaced Redemption", "The Exit Disappears", "Welcome Home"];
+  const B = ["So Time Begins to Flow Again", "Prelude", "Them", "And Then There Were None", "Reunion", "Puzzle"];
+  const file = i => `Season 3/Link Click - S03E${String(i + 1).padStart(2, "0")} - ${T[i]} WEBDL-1080p.mkv`;
+  const lc = [{ id: 7, title: "Link Click", path: "/data/anime/Link Click" }];
+  const episodes = [
+    ...B.map((title, i) => ({ id: 300 + i, seasonNumber: 3, episodeNumber: i + 1, title, relativePath: file(i), sceneName: null })),
+    ...T.map((title, i) => ({ id: 400 + i, seasonNumber: 4, episodeNumber: i + 1, title, relativePath: null }))
+  ];
+  const base = { series: lc, episodesBySeries: new Map([[7, episodes]]), torrents: [], wanted: ["eng"] };
+  const fromShoko = findFileProblems({ ...base, shokoFiles: T.map((t, i) => shoko(i + 1, `Link Click/${file(i)}`)) });
+  check("files Sonarr kept and files it lost both move", fromShoko.misplaced.length === 12, `${fromShoko.misplaced.length}`);
+  // Shoko had not seen the files in their new folder: only Sonarr's scan of the disk knows E07-E12.
+  const disk = new Map([[7, T.map((t, i) => ({ path: `/data/anime/Link Click/${file(i)}` }))]]);
+  const lagging = findFileProblems({ ...base, shokoFiles: [], diskFiles: disk, lastSeasonMoves: new Map([[7, "2026-12-11T10:00:00Z"]]) });
+  check("Sonarr's folder scan finds the files Shoko has not seen", lagging.misplaced.length === 12 &&
+    lagging.misplaced.filter(move => move.from === null).map(move => move.to).join(",") === "S04E07,S04E08,S04E09,S04E10,S04E11,S04E12",
+    lagging.misplaced.map(move => `${move.from}->${move.to}`).join(" "));
+  check("a tracked file is not offered twice", new Set(lagging.misplaced.map(move => move.toEpisodeId)).size === 12);
+  check("a second renumbering says when the last one was", lagging.misplaced.every(move => move.renumberedBefore === "2026-12-11T10:00:00Z"));
+  check("no extra copies are made up", lagging.extraCopies.length === 0);
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`);
 process.exit(failures > 0 ? 1 : 0);

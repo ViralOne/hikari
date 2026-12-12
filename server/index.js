@@ -1544,13 +1544,35 @@ async function fileProblemInputs() {
   return { series: anime, episodesBySeries, shokoFiles, torrents, wanted: config.watchLanguages, shokoEpisodes };
 }
 
+// The file problems report. A series with a pending move gets a second look from Sonarr's scan of its
+// folder (Shoko's list lags a move, so files a renumbering left behind may be missing from it), and
+// the date it was last re-mapped, so a second renumbering in a month says so.
+async function fileProblemReport() {
+  const inputs = await fileProblemInputs();
+  const first = fileProblems.findFileProblems(inputs);
+  const ids = [...new Set(first.misplaced.map(move => move.series.id))];
+  if (ids.length === 0) return first;
+  const diskFiles = new Map();
+  const lastSeasonMoves = new Map();
+  for (const id of ids) {
+    const owner = inputs.series.find(item => item.id === id);
+    const [files, moved] = await Promise.all([
+      owner ? sonarr.folderFiles(id, owner.path).catch(() => []) : [],
+      sonarr.lastSeasonMove(id).catch(() => null)
+    ]);
+    diskFiles.set(id, files);
+    if (moved) lastSeasonMoves.set(id, moved);
+  }
+  return fileProblems.findFileProblems({ ...inputs, diskFiles, lastSeasonMoves });
+}
+
 // What the fake release guard has removed recently. Read-only; the guard runs on its own timer.
 app.get("/api/guard", c => c.json(guard.status()));
 
 app.get("/api/activity/files", async c => {
   if (!enabled.sonarr || !enabled.shoko) return c.json({ error: "needs Sonarr and Shoko" }, 503);
   try {
-    return c.json(fileProblems.findFileProblems(await fileProblemInputs()));
+    return c.json(await fileProblemReport());
   } catch (err) {
     return c.json({ error: `Could not check the library files (${err.message})` }, 502);
   }
@@ -1564,7 +1586,7 @@ app.post("/api/activity/files/remove-copy", async c => {
   if (!Number.isInteger(fileId) || fileId <= 0) return c.json({ error: "fileId must be a positive integer" }, 400);
   invalidate("shoko:files:index");
   invalidate("qbit:torrents");
-  const report = fileProblems.findFileProblems(await fileProblemInputs());
+  const report = await fileProblemReport();
   const copy = report.extraCopies.find(item => item.fileId === fileId);
   if (!copy) return c.json({ error: "that file is no longer an extra copy, so it was left alone" }, 409);
   // findFileProblems only lists a file here when Sonarr tracks another copy of the same episode;
@@ -1589,7 +1611,7 @@ app.post("/api/activity/files/remove-copy", async c => {
 app.post("/api/activity/files/remap", async c => {
   const body = await c.req.json().catch(() => ({}));
   const wanted = Array.isArray(body.moves) ? body.moves : [];
-  const report = fileProblems.findFileProblems(await fileProblemInputs());
+  const report = await fileProblemReport();
   const valid = report.misplaced.filter(move => wanted.some(item => Number(item.toEpisodeId) === move.toEpisodeId && item.path === move.path));
   if (valid.length === 0) return c.json({ error: "none of those moves are still pending" }, 409);
   const bySeries = new Map();
@@ -1607,7 +1629,7 @@ app.post("/api/activity/files/remap", async c => {
 // Replaces a file that holds the wrong episode (re-checked first): blocklist, recycle bin, search.
 app.post("/api/activity/files/replace-wrong", async c => {
   const body = await c.req.json().catch(() => ({}));
-  const report = fileProblems.findFileProblems(await fileProblemInputs());
+  const report = await fileProblemReport();
   const wrong = report.wrongEpisode.find(item => item.episodeId === Number(body.episodeId));
   if (!wrong) return c.json({ error: "that episode no longer looks wrong, so it was left alone" }, 409);
   try {
