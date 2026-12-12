@@ -194,6 +194,29 @@ export async function remapFiles(seriesId, items) {
   return { moved: files.length };
 }
 
+// Every video file in a series folder, from Sonarr's own scan of the disk. Shoko's file list lags a
+// move (after a renumbering it may list none of the season's files until it scans again), so the
+// files a renumbering left behind are looked up here. Only asked for series with a pending move.
+export async function folderFiles(seriesId, folder) {
+  const items = await api(`/manualimport?folder=${encodeURIComponent(folder)}&seriesId=${Number(seriesId)}&filterExistingFiles=false`);
+  return (items || []).map(item => ({ path: item.path, size: item.size ?? 0 })).filter(item => item.path);
+}
+
+// When files of this series last moved to another season folder by a rename (a re-map after TVDB
+// renumbered it), or null. A second renumbering soon after the first is TVDB editors going back and
+// forth, which the panel says, so nobody re-maps a season twice a week without knowing.
+export async function lastSeasonMove(seriesId, { withinDays = 30 } = {}) {
+  const history = await api(`/history/series?seriesId=${Number(seriesId)}`).catch(() => []);
+  const since = Date.now() - withinDays * 24 * 60 * 60 * 1000;
+  const folder = path => /(?:^|\/)season\s*(\d+)\//i.exec(path || "")?.[1] ?? null;
+  const moves = (history || []).filter(item =>
+    item.eventType === "episodeFileRenamed" && Date.parse(item.date) >= since &&
+    folder(item.data?.sourceRelativePath || item.data?.sourcePath) !== null &&
+    folder(item.data?.sourceRelativePath || item.data?.sourcePath) !== folder(item.data?.relativePath || item.data?.path)
+  );
+  return moves.length ? moves.map(item => item.date).sort().pop() : null;
+}
+
 // Replaces a file that holds the wrong episode: the grab is blocklisted, the file goes to Sonarr's
 // recycle bin, and Sonarr searches for the episode again.
 export async function replaceWrongEpisode(seriesId, episodeId, episodeFileId, release) {

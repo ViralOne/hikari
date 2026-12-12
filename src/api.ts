@@ -653,7 +653,7 @@ export type FileProblems = {
     torrent: { hash: string; name: string; category: string | null } | null;
   }[];
   /** Files whose title names another, empty episode of the series: a TVDB renumbering. Re-mapped, never deleted. */
-  misplaced: { series: { id: number; title: string }; path: string; title: string; from: string | null; to: string; toEpisodeId: number }[];
+  misplaced: { series: { id: number; title: string }; path: string; title: string; from: string | null; to: string; toEpisodeId: number; renumberedBefore?: string | null }[];
   /** Files whose title matches no episode of the series: the wrong content was imported. */
   wrongEpisode: { series: { id: number; title: string }; episodeId: number; episodeFileId: number | null; episode: string; sonarrTitle: string; fileTitle: string; release: string }[];
   /** Hand links that contradict Sonarr's numbering while the matching AniDB episode is empty. */
