@@ -218,16 +218,23 @@ const BY_ID_QUERY = `query ($id: Int) { Media(id: $id, type: ANIME) { ${MEDIA_FI
 // this is the last hop from a Jellyfin series with an AniDB id back to the entry it belongs to.
 const BY_MAL_QUERY = `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${MEDIA_FIELDS} } }`;
 
+// AniList answers an unknown id with an HTTP 404. That is an answer, not an outage.
+async function mediaOrNull(query, variables) {
+  try {
+    return shape((await gql(query, variables)).Media);
+  } catch (err) {
+    if (err.status === 404) return null;
+    throw err;
+  }
+}
+
 export function byMalId(malId) {
   const id = Number(malId);
   if (!Number.isInteger(id) || id <= 0) return Promise.resolve(null);
   return cached(
     `anilist:mal:${id}`,
     24 * 60 * 60 * 1000,
-    async () => {
-      const data = await gql(BY_MAL_QUERY, { idMal: id });
-      return data.Media ? shape(data.Media) : null;
-    },
+    () => mediaOrNull(BY_MAL_QUERY, { idMal: id }),
     { staleFor: 24 * 60 * 60 * 1000 }
   );
 }
@@ -238,10 +245,7 @@ export function byId(id) {
   return cached(
     `anilist:media:${id}`,
     MEDIA_TTL_MS,
-    async () => {
-      const data = await gql(BY_ID_QUERY, { id: Number(id) });
-      return shape(data.Media);
-    },
+    () => mediaOrNull(BY_ID_QUERY, { id: Number(id) }),
     { staleFor: MEDIA_TTL_MS }
   );
 }

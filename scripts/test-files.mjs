@@ -70,6 +70,32 @@ check("one Shoko file seen at two locations is reported once", run({
   shokoFiles: [shoko(4, "Skeleton Knight in Another World/Season 2/x - 07.mkv"), shoko(4, "Skeleton Knight in Another World/Season 2/x - 07.mkv")]
 }).extraCopies.length === 1);
 
+{
+  // Shoko keys a file by hash, so a byte-identical second copy is the same file id at two locations,
+  // and deleting that id deletes both of them.
+  const tracked = "Skeleton Knight in Another World/Season 2/Skeleton Knight - S02E07 - Title WEBDL-1080p.mkv";
+  const stray = "Skeleton Knight in Another World/Season 2/x S2 - 07.mkv";
+  check("an identical copy sharing its Shoko id with the tracked file is never removable",
+    run({ shokoFiles: [shoko(4, stray), shoko(4, tracked)] }).extraCopies.length === 0);
+}
+{
+  const report = run({
+    episodesBySeries: new Map([[1, [ep(7, "Season 2/Show - S02E07 - Welcome Banquet.mkv", { title: "Welcome Banquet" })]]]),
+    shokoFiles: [shoko(5, "Skeleton Knight in Another World/Season 2/Show - S02E07 - Chinatown Investigation WEBDL-1080p.mkv")]
+  });
+  check("a file whose title is another episode's is not a copy of the one that took its number",
+    report.extraCopies.length === 0 && report.untracked.length === 1);
+}
+{
+  const name = "Skeleton Knight - S02E07 - Title WEBDL-1080p.mkv";
+  const report = run({
+    shokoFiles: [shoko(6, `Skeleton Knight in Another World/${name}`)],
+    torrents: [{ hash: "keep", name, category: null, contentPath: `/data/anime/Skeleton Knight in Another World/Season 2/${name}` }]
+  });
+  check("the tracked file's own torrent is never attached to a same-named copy",
+    report.extraCopies.length === 1 && report.extraCopies[0].torrent === null);
+}
+
 console.log("suspicious hand links");
 {
   const goblin = [{ id: 2, title: "Goblin", path: "/data/anime/Goblin" }];

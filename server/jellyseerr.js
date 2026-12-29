@@ -256,12 +256,16 @@ export async function resolve(anime) {
 
   const seen = new Set();
   const candidates = [];
+  let answered = false;
+  let failure = null;
 
   for (const query of queries.slice(0, 3)) {
     let results;
     try {
       results = await search(query);
+      answered = true;
     } catch (error) {
+      failure = error;
       // Trying the next title is right -- one bad query should not sink the match -- but doing it
       // silently is how a 400 on every title containing "!" stayed invisible.
       console.warn(`[hikari] seerr search failed for "${query}": ${error.message}`);
@@ -274,6 +278,9 @@ export async function resolve(anime) {
       candidates.push(item);
     }
   }
+
+  // Every search failing is Jellyseerr being unreachable, not a title it does not have.
+  if (!answered && failure) throw failure;
 
   const best = pickBest(anime, candidates);
   if (!best) return { matched: false, candidates: candidates.slice(0, 5).map(slim) };
@@ -304,7 +311,7 @@ export async function createRequest({ tmdbId, mediaType, seasons, overrides }) {
 
   const created = await api("/request", { method: "POST", body: JSON.stringify(body) });
   invalidate("seerr:requests");
-  invalidate(`seerr:tv:${tmdbId}`);
+  invalidate(`seerr:${mediaType}:${tmdbId}`);
   invalidate("seerr:search:");
   return created;
 }

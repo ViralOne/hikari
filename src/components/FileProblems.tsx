@@ -34,7 +34,7 @@ export function FileProblemsBoxes(props: { token: number }) {
 
   const remove = (copy: FileProblems["extraCopies"][number]) => {
     const what = copy.torrent ? "the file and its torrent" : "the file";
-    if (!confirm(`Delete ${what} from disk?\n\n${copy.name}\n\n$Sonarr keeps: ${copy.kept?.name}`)) return;
+    if (!confirm(`Delete ${what} from disk?\n\n${copy.name}\n\nSonarr keeps: ${copy.kept?.name}`)) return;
     run(async () => {
       const result = await removeExtraCopy(copy.fileId);
       return `Removed ${result.removed}${result.torrent ? " and its torrent" : ""}.`;

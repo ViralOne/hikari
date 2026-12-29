@@ -85,11 +85,16 @@ try {
   check("202 is in the airing row with no library match", Boolean(orbit) && orbit.library === null, JSON.stringify(orbit?.library));
 
   const continuing = (discover.rows || []).find(row => row.id === "continuing");
-  const suggested = continuing?.media.find(item => item.id === 202);
+  const suggested = continuing?.media.find(item => item.id === 305);
   check(
-    "202 is suggested as the sequel of the film that was finished",
+    "305 is suggested as the sequel of the film that was finished",
     suggested?.because?.id === 303,
     JSON.stringify(suggested?.because)
+  );
+  check(
+    "202 follows it too but is already planned, so it is not",
+    Boolean(continuing) && !continuing.media.some(item => item.id === 202),
+    JSON.stringify(continuing?.media.map(item => item.id))
   );
 
   // 202 is on the plan and has finished airing with nothing on disk: ready because there is nothing
@@ -185,6 +190,8 @@ try {
   const bad = await hikari.call("/api/anime/abc");
   check("a non-numeric id is a 400", bad.status === 400, `got ${bad.status}`);
   const missing = await hikari.call("/api/anime/999");
+  const badRequest = await hikari.call("/api/request", { method: "POST", body: { tmdbId: "../settings/main", mediaType: "movie" } });
+  check("a tmdbId that is not a number is refused", badRequest.status === 400, `got ${badRequest.status}`);
   check("an id AniList does not know is a 404", missing.status === 404, `got ${missing.status}`);
 
   // -------------------------------------------------------------------------------------------
@@ -364,7 +371,7 @@ try {
 
   const hiddenRows = await readJson(await hikari.call("/api/discover"));
   check(
-    "it is gone from every Discover row, including Continue the story",
+    "it is gone from every Discover row, including Ready to start",
     (hiddenRows.rows || []).every(row => !row.media.some(item => item.id === 202)),
     (hiddenRows.rows || []).filter(row => row.media.some(item => item.id === 202)).map(row => row.id).join(",")
   );
@@ -389,7 +396,7 @@ try {
   const back = await readJson(await hikari.call("/api/discover"));
   check(
     "bringing it back puts it in the rows again",
-    shown.hidden === false && (back.rows || []).find(row => row.id === "continuing")?.media.some(item => item.id === 202) === true
+    shown.hidden === false && (back.rows || []).find(row => row.id === "planning")?.media.some(item => item.id === 202) === true
   );
   check("and the detail flag clears", (await readJson(await hikari.call("/api/anime/202"))).hidden === false);
 
@@ -402,8 +409,9 @@ try {
   }
   check("the server built the Discover page on boot without being asked", /discover warmed in \d+ms/.test(hikari.logs()));
 
-  // Then the panels behind the first cards of every row, in the background.
-  for (let attempt = 0; attempt < 100 && !/warmed \d+ title panels?/.test(hikari.logs()); attempt += 1) {
+  // Then the panels behind the first cards of every row, in the background. They leave part of the
+  // AniList budget free for clicks, so they can wait well over ten seconds for it to refill.
+  for (let attempt = 0; attempt < 450 && !/warmed \d+ title panels?/.test(hikari.logs()); attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   const expectedPanels = new Set((discover.rows || []).flatMap(row => row.media.slice(0, 10).map(item => item.id))).size;
@@ -413,6 +421,54 @@ try {
     warmedPanels === expectedPanels && expectedPanels > 0,
     `warmed ${warmedPanels}, expected ${expectedPanels}`
   );
+
+  // -------------------------------------------------------------------------------------------
+  console.log("\nfile actions");
+
+  // The panel may be a minute old. Anything that moves or deletes has to ask Sonarr again.
+  await hikari.call("/api/activity/files");
+  for (const [route, body] of [["remove-copy", { fileId: 8801 }], ["remap", { moves: [] }], ["replace-wrong", { episodeId: 701 }]]) {
+    const from = fakes.calls.length;
+    const res = await hikari.call(`/api/activity/files/${route}`, { method: "POST", body });
+    const read = fakes.calls.slice(from).filter(call => call.service === "sonarr").map(call => call.path);
+    check(
+      `${route} reads Sonarr again and leaves a healthy file alone`,
+      res.status === 409 && read.includes("/api/v3/series") && read.includes("/api/v3/episode"),
+      `${res.status} ${read.join(",")}`
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  console.log("\nset up in the browser");
+
+  const blank = Object.fromEntries(
+    ["JELLYSEERR", "SONARR", "RADARR", "JELLYFIN", "SHOKO", "QBIT"].flatMap(name => [[`${name}_URL`, ""], [`${name}_API_KEY`, ""]])
+  );
+  const fresh = await startHikari({ fakes, env: { ...blank, QBIT_PASS: "", HOST: "0.0.0.0" } });
+  logs.push(fresh.logs);
+  try {
+    check("nothing runs before there is anything to run against", !fresh.logs().includes("fake release guard every"));
+    check("listening on the network with no login says so", fresh.logs().includes("anyone who can reach this port"));
+    const mappingReads = () => fakes.calls.filter(call => call.service === "anime-lists").length;
+    const readsBefore = mappingReads();
+    const saved = await fresh.call("/api/settings", {
+      method: "POST",
+      body: {
+        "jellyseerr.url": fakes.urls.jellyseerr,
+        "jellyseerr.key": "fake",
+        "sonarr.url": fakes.urls.sonarr,
+        "sonarr.key": "fake",
+        "qbit.url": fakes.urls.qbit
+      }
+    });
+    check("the first save is accepted", saved.status === 200, `got ${saved.status}`);
+    for (let i = 0; i < 50 && mappingReads() === readsBefore; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    check("the fake release guard starts without a restart", fresh.logs().includes("fake release guard every"));
+    check("and the id mapping is fetched", mappingReads() > readsBefore);
+  } finally {
+    fresh.stop();
+  }
+  check("on loopback there is no such warning", !hikari.logs().includes("anyone who can reach this port"));
 
   // -------------------------------------------------------------------------------------------
   // Last on purpose: a 429 pauses every AniList call in this process for as long as it asked, so

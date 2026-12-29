@@ -125,7 +125,7 @@ export function fileIndex() {
 
   return cached("shoko:files:index", 5 * 60 * 1000, async () => {
     const files = [];
-    for (let page = 1; page <= 40; page += 1) {
+    for (let page = 1; page <= 500; page += 1) {
       const body = await api(`/File?pageSize=100&page=${page}&include=XRefs`);
       const batch = body.List || [];
       files.push(...batch);
@@ -318,14 +318,21 @@ export async function createSeries(anidbId) {
 // Release group and source per episode. Only worth fetching for a single opened title.
 export function fileDetail(shokoId) {
   return cached(`shoko:files:${shokoId}`, 30 * 60 * 1000, async () => {
-    const body = await api(
-      `/Series/${shokoId}/Episode?pageSize=100&includeMissing=true&includeUnaired=true&includeDataFrom=AniDB&includeFiles=true`
-    );
+    // Paged: Shoko caps a page at 100, and a long-running show has far more episodes than that.
+    const list = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const body = await api(
+        `/Series/${shokoId}/Episode?pageSize=100&page=${page}&includeMissing=true&includeUnaired=true&includeDataFrom=AniDB&includeFiles=true`
+      );
+      const batch = body.List || [];
+      list.push(...batch);
+      if (batch.length < 100 || (body.Total != null && list.length >= body.Total)) break;
+    }
 
     const episodes = [];
     const groups = new Map();
 
-    for (const episode of body.List || []) {
+    for (const episode of list) {
       const anidb = episode.AniDB || {};
       if (anidb.Type && anidb.Type !== "Normal" && anidb.Type !== "Episode") continue;
 
