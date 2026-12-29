@@ -516,6 +516,7 @@ try {
     const reached = await hookTest(mine);
     check("its own address passes", reached.ok === true, JSON.stringify(reached));
     check("and is not mistaken for a call from Jellyfin", reached.lastCall === null && reached.lastRefused === null);
+    check("the Docker address is offered with the port in use", reached.dockerUrl === `http://hikari:${fresh.port}/api/hooks/jellyfin`, reached.dockerUrl);
     check("what is still switched off is listed", ["anilist-writes-off", "scrobbling-off"].every(item => reached.problems.includes(item)), reached.problems?.join());
     const stranger = await hookTest(`${fakes.urls.sonarr}/api/hooks/jellyfin`);
     check("another server answering there fails", stranger.ok === false && /never reached this Hikari/.test(stranger.error), stranger.error);

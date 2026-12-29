@@ -49,7 +49,11 @@ export function problems() {
   return found;
 }
 
-export const status = () => ({ problems: problems(), lastCall, lastRefused });
+// How a container on the same Docker network reaches this one, going by the name every compose file
+// here gives it. A guess, which is why Settings tests it before recommending it.
+const dockerUrl = () => `http://hikari:${config.port}${HOOK_PATH}`;
+
+export const status = () => ({ problems: problems(), lastCall, lastRefused, dockerUrl: dockerUrl() });
 
 // One-time values this process sent out. A call carrying one came from here, so its arrival proves
 // the address leads back to this Hikari, without the API token ever being sent to an address someone

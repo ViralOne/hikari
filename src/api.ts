@@ -531,6 +531,8 @@ export type WebhookStatus = {
   problems: string[];
   lastCall: WebhookCall | null;
   lastRefused: { at: number; reason: string } | null;
+  /** The address for a Jellyfin on the same Docker network, if the container has the usual name. */
+  dockerUrl: string;
 };
 
 export const getWebhookStatus = () => json<WebhookStatus>("/api/settings/webhook");

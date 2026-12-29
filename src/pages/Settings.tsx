@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Loading, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-js";
 import {
   generateToken,
   getSettings,
@@ -201,6 +201,18 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
   const readHook = (_token: number) => getWebhookStatus().catch(() => null);
   const hookStatus = createMemo(() => readHook(tick() + hookTick()));
   const [hookTest, setHookTest] = createSignal<TestResult | "running" | null>(null);
+
+  // Which of the addresses offered lead back here, asked once when the page opens. Missing while it is
+  // still being found out.
+  const [reachable, setReachable] = createSignal<Record<string, boolean>>({});
+  const checkAddress = (url: string) =>
+    testWebhook(url)
+      .then(result => result.ok, () => false)
+      .then(ok => setReachable(prev => ({ ...prev, [url]: ok })));
+  onSettled(() => {
+    checkAddress(`${location.origin}${WEBHOOK_PATH}`);
+    getWebhookStatus().then(status => checkAddress(status.dockerUrl), () => {});
+  });
 
   const testHook = async (url: string) => {
     setHookTest("running");
@@ -577,30 +589,60 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
                       const saved = () => String(data().fields.find(field => field.key === WEBHOOK_KEY)?.value ?? "");
                       // An emptied box stays empty while you type; copying it gives the default.
                       const shown = () => String(draft()[WEBHOOK_KEY] ?? (saved() || defaultUrl));
+                      const dockerUrl = () => hookStatus()?.dockerUrl ?? "";
+                      const choice = () => (shown() === defaultUrl ? "browser" : shown() === dockerUrl() ? "docker" : "other");
+                      const setAddress = (value: string) => {
+                        setHookTest(null);
+                        // Going back to what is stored is not a change to save.
+                        if (value === (saved() || defaultUrl)) {
+                          setDraft(prev => {
+                            const { [WEBHOOK_KEY]: _dropped, ...rest } = prev;
+                            return rest;
+                          });
+                        } else edit(WEBHOOK_KEY, value);
+                      };
+                      const pickAddress = (value: string) => {
+                        setAddress(value === "docker" ? dockerUrl() : value === "browser" ? defaultUrl : "");
+                        if (value === "other") urlInput?.focus();
+                      };
+                      const verdict = (url: string, good: string) => {
+                        const ok = reachable()[url];
+                        return ok === undefined ? "" : ok ? ` (${good})` : " (no answer)";
+                      };
                       return (
                         <>
+                          <label class="setup-label" for="webhook-from">
+                            Where Jellyfin reaches Hikari
+                          </label>
+                          <select id="webhook-from" class="field" value={choice()} onChange={event => pickAddress(event.currentTarget.value)}>
+                            <Show when={dockerUrl()}>
+                              <option value="docker">Same Docker network{verdict(dockerUrl(), "works, recommended")}</option>
+                            </Show>
+                            <option value="browser">The address in my browser{verdict(defaultUrl, "works")}</option>
+                            <option value="other">Other: type an IP or domain</option>
+                          </select>
                           <div class="token-value">
                             <input
                               ref={urlInput}
                               class="field"
                               value={shown()}
-                              placeholder={defaultUrl}
+                              placeholder="http://192.168.1.10:7997"
                               autocomplete="off"
                               spellcheck={false}
-                              onInput={event => edit(WEBHOOK_KEY, event.currentTarget.value)}
+                              onInput={event => setAddress(event.currentTarget.value)}
                               onBlur={event => {
                                 const full = withWebhookPath(event.currentTarget.value);
-                                if (full !== shown()) edit(WEBHOOK_KEY, full);
+                                if (full !== shown()) setAddress(full);
                               }}
                               aria-label="Webhook address"
                             />
-                            <button class="btn tiny" onClick={() => copy(withWebhookPath(shown()) || defaultUrl, urlInput)}>
+                            <button class="btn tiny" disabled={!shown().trim()} onClick={() => copy(withWebhookPath(shown()), urlInput)}>
                               Copy
                             </button>
                             <button
                               class="btn tiny"
-                              disabled={hookTest() === "running"}
-                              onClick={() => testHook(withWebhookPath(shown()) || defaultUrl)}
+                              disabled={hookTest() === "running" || !shown().trim()}
+                              onClick={() => testHook(withWebhookPath(shown()))}
                             >
                               {hookTest() === "running" ? "Testing…" : "Test webhook"}
                             </button>
@@ -616,9 +658,9 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
                           </Show>
                           <Show when={hookStatus()}>{status => <WebhookStatus status={status()} />}</Show>
                           <p class="setup-hint">
-                            The address Jellyfin can reach Hikari on, which may differ from the one in your browser.
-                            Changing it here only changes what is copied: paste it into the plugin too. Clear it and
-                            save to go back to this page's address.
+                            Use the Docker one when Jellyfin is on the same Docker network as Hikari, and change{" "}
+                            <code>hikari</code> if your container has another name. This only changes what is shown
+                            here: paste the address into the plugin too.
                           </p>
                           <Show when={tokenField()?.set}>
                             <p class="setup-hint">

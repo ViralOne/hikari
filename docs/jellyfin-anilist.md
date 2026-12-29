@@ -65,8 +65,11 @@ Jellyfin has to be able to reach **Hikari**. This is not Jellyfin's own address.
 Use the first one that fits: it stays inside your network and keeps working when your internet does not.
 Do not use `localhost`, which inside a container means that container.
 
-Put it in **Webhook address** in Hikari's AniList settings and press **Test webhook**. Saving it there is
-for your own reference: what Jellyfin calls is what you enter in the plugin next.
+In Hikari's AniList settings, choose it under **Where Jellyfin reaches Hikari**: the Docker address, the one
+in your browser, or **Other** to type an IP or domain. Hikari tries the first two and says which lead back to
+it. That does not prove Jellyfin is on the same network, so step 6 checks Jellyfin's side. For any other
+address press **Test webhook**. Saving it there is for your own reference: what Jellyfin calls is what you
+enter in the plugin next.
 
 ## 5. Set up the Jellyfin plugin
 
