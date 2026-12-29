@@ -26,6 +26,10 @@ What is already in place:
 - Only the fields Hikari knows about can be set, and every value is validated before it can reach an
   outbound request.
 
+With neither a login nor a token, anyone who can reach the port can change settings and delete files.
+Hikari logs a warning at startup when that is the case. To stay reachable on your network, turn on
+[the login](#requiring-a-login).
+
 If the port is reachable from anywhere untrusted, do both of these:
 
 ```ini

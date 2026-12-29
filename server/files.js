@@ -58,21 +58,29 @@ export function findFileProblems({ series, episodesBySeries, shokoFiles, torrent
   const extraCopies = [];
   const untracked = [];
   const seen = new Set();
+  // Shoko keys a file by hash, so byte-identical copies are one file id at several locations, and
+  // deleting that id deletes all of them. One tracked location protects the whole id.
+  const trackedTails = new Set([...episodesBySeries.values()].flat().filter(item => item.relativePath).map(item => tailOf(item.relativePath)));
+  const trackedIds = new Set(shokoFiles.filter(file => trackedTails.has(tailOf(file.path))).map(file => file.fileId));
   for (const file of shokoFiles) {
+    if (trackedIds.has(file.fileId)) continue;
     if (seen.has(file.fileId)) continue;
     seen.add(file.fileId);
 
     const owner = byFolder.get((norm(file.path).split("/")[0] || "").toLowerCase());
     if (!owner) continue;
     const episodes = episodesBySeries.get(owner.id) || [];
-    const tracked = new Set(episodes.filter(item => item.relativePath).map(item => tailOf(item.relativePath)));
-    if (tracked.has(tailOf(file.path))) continue;
 
     const parsed = episodeFromName(file.path);
-    const kept = parsed
+    const sameNumber = parsed
       ? episodes.find(item => item.seasonNumber === parsed.season && item.episodeNumber === parsed.episode && item.relativePath)
       : null;
-    const torrent = torrentByName.get(nameOf(file.path).toLowerCase()) || null;
+    // After a renumbering the same number can be a different episode. A title that contradicts
+    // Sonarr's means this may be the only copy of another one.
+    const kept = sameNumber && compareTitles(episodeTitleFrom(file.path), sameNumber.title) !== "mismatch" ? sameNumber : null;
+    const named = torrentByName.get(nameOf(file.path).toLowerCase()) || null;
+    // Removal deletes the torrent's data, so one that sits on a file Sonarr tracks is not this copy's.
+    const torrent = named && !trackedTails.has(tailOf(named.contentPath)) ? named : null;
 
     // Without a copy Sonarr does track for the same episode, this is not a second copy: Sonarr has
     // lost track of the file. That happens when TVDB renumbers a season (Link Click's Season 4 became

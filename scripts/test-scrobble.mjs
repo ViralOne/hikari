@@ -56,5 +56,12 @@ console.log("\nthe template");
 check("every template value is a plugin variable", Object.values(TEMPLATE).every(value => /^\{\{\w+\}\}$/.test(value)));
 check("the template carries what the reader needs", ["event", "itemId", "seriesId", "playedToCompletion", "played", "saveReason", "userId"].every(key => key in TEMPLATE));
 
+// The plugin renders .NET Guids with dashes; Jellyfin's API returns the same ids without them.
+{
+  const read = parsePayload({ UserId: "3F2504E0-4F89-11D3-9A0C-0305E82C3301", ItemId: "3f2504e0-4f89-11d3-9a0c-0305e82c3302", SeriesId: "jf-series-1" });
+  check("dashed ids are read in the API's form",
+    read.userId === "3f2504e04f8911d39a0c0305e82c3301" && read.itemId === "3f2504e04f8911d39a0c0305e82c3302" && read.seriesId === "jf-series-1");
+}
+
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`);
 process.exit(failures > 0 ? 1 : 0);

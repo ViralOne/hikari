@@ -59,6 +59,7 @@ export async function narrowAfterRequest({ anime, tmdbId, tvdbId, whole = false 
     fallback: () => sonarr.findMatch(anime, null)
   });
   if (!series) return { applied: false, reason: "series-not-in-sonarr" };
+  await sonarr.waitForEpisodes(series.id);
 
   // Jellyseerr only monitors the TMDB season it was given, which on a lumped show is one of several
   // Sonarr seasons. Asking for the whole series still needs correcting, just in the other direction.
@@ -303,8 +304,8 @@ export async function guardQueue({ seriesId, seasonNumber, wantedIds, heldSeason
 
     const unwanted = await unwantedQueueItems(seriesId, seasonNumber, wantedIds, heldSeasons).catch(() => []);
     if (unwanted.length > 0) {
-      await sonarr.removeQueueItems(unwanted.map(item => item.id)).catch(() => null);
-      onRemoved(unwanted.map(describeQueueItem));
+      const { ids } = await sonarr.removeQueueItems(unwanted.map(item => item.id));
+      if (ids.length > 0) onRemoved(unwanted.filter(item => ids.includes(item.id)).map(describeQueueItem));
       clearChecks = 0;
     }
 
@@ -444,9 +445,10 @@ async function cleanQueue(seriesId, seasonNumber, wantedIds, heldSeasons) {
     const unwanted = await unwantedQueueItems(seriesId, seasonNumber, wantedIds, heldSeasons);
     if (unwanted.length === 0) continue;
 
-    await sonarr.removeQueueItems(unwanted.map(item => item.id)).catch(() => null);
+    const { ids } = await sonarr.removeQueueItems(unwanted.map(item => item.id));
 
     for (const item of unwanted) {
+      if (!ids.includes(item.id)) continue;
       // The same episode can be grabbed twice from different releases, so dedupe on the queue id.
       if (seen.has(item.id)) continue;
       seen.add(item.id);

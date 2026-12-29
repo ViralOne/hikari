@@ -22,7 +22,7 @@ export function userId() {
   return cached("jellyfin:user", 60 * 60 * 1000, async () => {
     if (config.jellyfin.userId) return config.jellyfin.userId;
     const users = await api("/Users");
-    const admin = users.find(user => user.Policy?.IsAdministrative) || users[0];
+    const admin = users.find(user => user.Policy?.IsAdministrator) || users[0];
     if (!admin) throw new Error("Jellyfin has no users");
     return admin.Id;
   });

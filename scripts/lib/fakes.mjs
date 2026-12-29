@@ -18,16 +18,18 @@ const DAY = 24 * 60 * 60 * 1000;
 const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
 const midnight = ms => Math.floor(ms / DAY) * DAY;
 
-// The default scenario in one plain object. Two AniList entries, one of which is everywhere:
+// The default scenario in one plain object. The AniList entries that matter:
 //
 //   101 "Frontier Saga"  airing, 12 episodes, 4 aired and on disk, 2 watched. Present in Sonarr
 //                        (series 7, tvdb 90001), Jellyfin (series jf-series-1), Shoko (series 55,
 //                        anidb 777, MAL 5001) and Jellyseerr (tmdb 60001, not yet requested).
 //                        On the AniList list as CURRENT with progress 2.
 //   202 "Orbit Drift"    finished, 24 episodes, in no library at all. Jellyseerr knows it as tmdb
-//                        60002. On the list as PLANNING, and the SEQUEL of...
-//   303 "Old Classic"    a COMPLETED film whose relations point at 202, which is what puts 202 in
-//                        the "Continue the story" row. A film rather than a series on purpose:
+//                        60002. On the list as PLANNING, which keeps it out of the
+//                        "Continue the story" row even though it is the SEQUEL of...
+//   303 "Old Classic"    a COMPLETED film whose relations point at 202 and at 305 "Classic
+//                        Returns". 305 is on no list, so it is the one that row
+//                        suggests. A film rather than a series on purpose:
 //                        prequelDepth only walks TV prequels, so 202 has no chain and Jellyseerr's
 //                        single TMDB season is not read as lumped, which would start a background
 //                        Sonarr narrowing the request test does not want.
@@ -108,6 +110,17 @@ export function defaultScenario() {
     siteUrl: "https://anilist.co/anime/202"
   };
 
+  const returns = {
+    ...orbit,
+    id: 305,
+    idMal: 5005,
+    title: { romaji: "Classic Returns", english: "Classic Returns", native: null },
+    description: "The film, continued.",
+    format: "MOVIE",
+    episodes: 1,
+    siteUrl: "https://anilist.co/anime/305"
+  };
+
   const classic = {
     id: 303,
     idMal: 5003,
@@ -128,7 +141,7 @@ export function defaultScenario() {
     isAdult: false,
     nextAiringEpisode: null,
     studios: { nodes: [{ name: "Fake Studio" }] },
-    relations: { edges: [{ relationType: "SEQUEL", node: relationNode(orbit) }] },
+    relations: { edges: [{ relationType: "SEQUEL", node: relationNode(orbit) }, { relationType: "SEQUEL", node: relationNode(returns) }] },
     siteUrl: "https://anilist.co/anime/303"
   };
 
@@ -170,7 +183,7 @@ export function defaultScenario() {
       // Seconds of Retry-After to answer every query with, as a 429. Null serves normally.
       throttle: null,
       // Keyed by id so a test can add or edit an entry without touching the arrays below.
-      media: { 101: frontier, 104: frontierTwo, 202: orbit, 303: classic },
+      media: { 101: frontier, 104: frontierTwo, 202: orbit, 303: classic, 305: returns },
       // What every Page query returns, whatever it was sorted or filtered by. The discover rows only
       // need something to annotate; the test does not check ordering.
       page: [101, 202],
@@ -280,7 +293,10 @@ export function defaultScenario() {
 
     jellyfin: {
       version: "10.10.3",
-      users: [{ Id: "user-1", Name: "tester", Policy: { IsAdministrative: true } }],
+      users: [
+        { Id: "user-2", Name: "household", Policy: { IsAdministrator: false } },
+        { Id: "user-1", Name: "tester", Policy: { IsAdministrator: true } }
+      ],
       libraries: [{ ItemId: "lib-1", Name: "Anime", CollectionType: "tvshows", Locations: ["/mnt/shokofin"] }],
       series: [
         {
@@ -490,8 +506,12 @@ export async function startFakes({ scenario } = {}) {
     }
 
     // Both the detail query and the prequel-chain query ask for Media(id:), and the full record
-    // satisfies either. An unknown id is null, which the detail route turns into a 404.
-    if (query.includes("Media(id:")) return { data: { Media: mediaById(variables.id) } };
+    // satisfies either. AniList answers an unknown id with an HTTP 404, not a null.
+    if (query.includes("Media(id:")) {
+      const media = mediaById(variables.id);
+      if (!media) return new Raw(404, JSON.stringify({ errors: [{ message: "Not Found.", status: 404 }], data: { Media: null } }), { "Content-Type": "application/json" });
+      return { data: { Media: media } };
+    }
 
     if (query.includes("Page(")) {
       const ids = Array.isArray(variables.ids) ? variables.ids.map(Number) : state.anilist.page;

@@ -15,6 +15,9 @@ import { viewer } from "./anilist-list.js";
 // sequel to something you abandoned is noise.
 const SOURCE_STATUSES = ["COMPLETED", "CURRENT", "REPEATING"];
 
+// Asked for as well, only so that what is already on the list can be left out of the row.
+const LISTED_STATUSES = [...SOURCE_STATUSES, "PLANNING", "PAUSED", "DROPPED"];
+
 const COLLECTION = `
   query ($userId: Int, $statuses: [MediaListStatus]) {
     MediaListCollection(userId: $userId, type: ANIME, status_in: $statuses, forceSingleCompletedList: true) {
@@ -144,7 +147,7 @@ export function sequels({ limit = 24 } = {}) {
     const me = await viewer();
     if (!me) return [];
 
-    const data = await gqlAuthed(COLLECTION, { userId: me.id, statuses: SOURCE_STATUSES });
+    const data = await gqlAuthed(COLLECTION, { userId: me.id, statuses: LISTED_STATUSES });
     const reasons = candidates(data.MediaListCollection);
     if (reasons.size === 0) return [];
 

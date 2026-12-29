@@ -44,6 +44,12 @@ const pick = (body, ...names) => {
   return undefined;
 };
 
+// The plugin renders .NET Guids with dashes, while Jellyfin's API returns the same ids without them.
+const plainId = value => {
+  const id = String(value ?? "").trim();
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.replace(/-/g, "").toLowerCase() : id;
+};
+
 const truthy = value => value === true || /^(true|1|yes)$/i.test(String(value ?? ""));
 
 // Reads the payload into one shape whatever the template's casing. Unknown or partial payloads
@@ -52,10 +58,10 @@ export function parsePayload(body) {
   return {
     event: String(pick(body, "event", "NotificationType", "notificationType") ?? "").trim(),
     itemType: String(pick(body, "itemType", "ItemType") ?? "").trim(),
-    itemId: String(pick(body, "itemId", "ItemId") ?? "").trim(),
-    seriesId: String(pick(body, "seriesId", "SeriesId") ?? "").trim(),
+    itemId: plainId(pick(body, "itemId", "ItemId")),
+    seriesId: plainId(pick(body, "seriesId", "SeriesId")),
     seriesName: String(pick(body, "seriesName", "SeriesName") ?? "").trim(),
-    userId: String(pick(body, "userId", "UserId") ?? "").trim(),
+    userId: plainId(pick(body, "userId", "UserId")),
     playedToCompletion: truthy(pick(body, "playedToCompletion", "PlayedToCompletion")),
     played: truthy(pick(body, "played", "Played")),
     saveReason: String(pick(body, "saveReason", "SaveReason") ?? "").trim()
@@ -137,7 +143,7 @@ async function scrobble(payload, base) {
   // event; one without it cannot be attributed, so it is not written either.
   if (!payload.userId) return { ok: true, ...base, ignored: true, reason: "no-jellyfin-user" };
   const user = await jellyfin.userId();
-  if (payload.userId !== user) return { ok: true, ...base, ignored: true, reason: "another-jellyfin-user" };
+  if (payload.userId !== plainId(user)) return { ok: true, ...base, ignored: true, reason: "another-jellyfin-user" };
 
   const { anime, via, reason } = await anilistFor(payload.seriesId);
   if (!anime) return { ok: true, ...base, ignored: true, reason };

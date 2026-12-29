@@ -608,13 +608,19 @@ async function franchiseStrip(anime) {
 }
 
 app.post("/api/request", async c => {
-  const body = await c.req.json();
-  const { tmdbId, mediaType } = body;
+  const body = (await c.req.json().catch(() => null)) ?? {};
+  const { mediaType } = body;
   let seasons = body.seasons;
 
-  if (!tmdbId || !mediaType) return c.json({ error: "tmdbId and mediaType are required" }, 400);
+  if (!body.tmdbId || !mediaType) return c.json({ error: "tmdbId and mediaType are required" }, 400);
+  // It becomes part of a Jellyseerr path, so nothing but an id may pass.
+  const tmdbId = Number(body.tmdbId);
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) return c.json({ error: "tmdbId must be a positive integer" }, 400);
   if (mediaType !== "tv" && mediaType !== "movie") return c.json({ error: "mediaType must be tv or movie" }, 400);
   if (mediaType === "tv" && seasons !== "all" && !Array.isArray(seasons)) {
+    return c.json({ error: "seasons must be 'all' or an array of season numbers" }, 400);
+  }
+  if (Array.isArray(seasons) && !seasons.every(number => Number.isInteger(Number(number)) && Number(number) >= 0)) {
     return c.json({ error: "seasons must be 'all' or an array of season numbers" }, 400);
   }
 
@@ -1063,6 +1069,9 @@ app.post("/api/settings", async c => {
 
   // A newly enabled sweep should start without a restart, and a disabled one should stop.
   autolink.restart();
+  // Both only start on boot when their services exist, which on a fresh install is after this save.
+  guard.start();
+  if (enabled.jellyseerr) mapping.refresh();
   // The save emptied the cache; fill the Discover page back in before anyone opens it.
   if (result.changed.length > 0) warm.rebuild();
 
@@ -1566,6 +1575,13 @@ async function fileProblemReport() {
   return fileProblems.findFileProblems({ ...inputs, diskFiles, lastSeasonMoves });
 }
 
+// The same report for the routes that act on it. Everything it reads is fetched again: a minute-old
+// episode list can still call a file tracked that Sonarr has since replaced.
+function freshFileProblemReport() {
+  for (const prefix of ["sonarr:series", "sonarr:episodes:", "shoko:files:", "qbit:torrents"]) invalidate(prefix);
+  return fileProblemReport();
+}
+
 // What the fake release guard has removed recently. Read-only; the guard runs on its own timer.
 app.get("/api/guard", c => c.json(guard.status()));
 
@@ -1584,9 +1600,7 @@ app.post("/api/activity/files/remove-copy", async c => {
   const body = await c.req.json().catch(() => ({}));
   const fileId = Number(body.fileId);
   if (!Number.isInteger(fileId) || fileId <= 0) return c.json({ error: "fileId must be a positive integer" }, 400);
-  invalidate("shoko:files:index");
-  invalidate("qbit:torrents");
-  const report = await fileProblemReport();
+  const report = await freshFileProblemReport();
   const copy = report.extraCopies.find(item => item.fileId === fileId);
   if (!copy) return c.json({ error: "that file is no longer an extra copy, so it was left alone" }, 409);
   // findFileProblems only lists a file here when Sonarr tracks another copy of the same episode;
@@ -1611,7 +1625,7 @@ app.post("/api/activity/files/remove-copy", async c => {
 app.post("/api/activity/files/remap", async c => {
   const body = await c.req.json().catch(() => ({}));
   const wanted = Array.isArray(body.moves) ? body.moves : [];
-  const report = await fileProblemReport();
+  const report = await freshFileProblemReport();
   const valid = report.misplaced.filter(move => wanted.some(item => Number(item.toEpisodeId) === move.toEpisodeId && item.path === move.path));
   if (valid.length === 0) return c.json({ error: "none of those moves are still pending" }, 409);
   const bySeries = new Map();
@@ -1629,7 +1643,7 @@ app.post("/api/activity/files/remap", async c => {
 // Replaces a file that holds the wrong episode (re-checked first): blocklist, recycle bin, search.
 app.post("/api/activity/files/replace-wrong", async c => {
   const body = await c.req.json().catch(() => ({}));
-  const report = await fileProblemReport();
+  const report = await freshFileProblemReport();
   const wrong = report.wrongEpisode.find(item => item.episodeId === Number(body.episodeId));
   if (!wrong) return c.json({ error: "that episode no longer looks wrong, so it was left alone" }, 409);
   try {
@@ -1979,6 +1993,12 @@ serve({ fetch: app.fetch, port: config.port, hostname: config.host }, info => {
       "[hikari]   login is on but Jellyfin is not configured, so nobody can sign in. Remove the auth block from the settings file to open it again."
     );
   }
+  const loopback = ["127.0.0.1", "::1", "localhost"].includes(config.host);
+  if (!config.auth.enabled && !config.token && !loopback) {
+    console.warn(
+      "[hikari]   no login and no token: anyone who can reach this port can change settings and delete files. Turn on Require a Jellyfin login under Settings."
+    );
+  }
   autolink.start();
   guard.start();
   warm.start(buildDiscover);
@@ -1986,8 +2006,8 @@ serve({ fetch: app.fetch, port: config.port, hostname: config.host }, info => {
 
   // Detached, and only where it is read. refresh() resolves rather than throws, and the request
   // matcher falls back to titles for as long as this has not landed, so nothing waits on it.
-  if (enabled.jellyseerr) {
-    mapping.refresh();
-    setInterval(() => mapping.refresh(), 24 * 60 * 60 * 1000).unref();
-  }
+  if (enabled.jellyseerr) mapping.refresh();
+  setInterval(() => {
+    if (enabled.jellyseerr) mapping.refresh();
+  }, 24 * 60 * 60 * 1000).unref();
 });

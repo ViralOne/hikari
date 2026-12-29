@@ -183,11 +183,14 @@ export async function remapFiles(seriesId, items) {
     });
   }
   const command = await api("/command", { method: "POST", body: JSON.stringify({ name: "ManualImport", importMode: "move", files }) });
-  for (let i = 0; i < 40; i += 1) {
+  let status = command.status;
+  for (let i = 0; i < 40 && (status === "queued" || status === "started" || !status); i += 1) {
     await new Promise(resolve => setTimeout(resolve, 3000));
-    const state = await api(`/command/${command.id}`);
-    if (state.status === "completed" || state.status === "failed") break;
+    status = (await api(`/command/${command.id}`)).status;
   }
+  invalidate(`sonarr:episodes:${seriesId}`);
+  // Anything but completed is not a move, and saying it was hides files still in the wrong place.
+  if (status !== "completed") throw new Error(`the import command is ${status || "unknown"}, not completed`);
   const fileIds = (await api(`/episode?seriesId=${Number(seriesId)}`)).map(item => item.episodeFileId).filter(Boolean);
   await api("/command", { method: "POST", body: JSON.stringify({ name: "RenameFiles", seriesId: Number(seriesId), files: fileIds }) });
   invalidate(`sonarr:episodes:${seriesId}`);
@@ -250,16 +253,23 @@ export async function rejectQueueItem(queueId) {
 // was not asked for, and blocklisting them would stop Sonarr ever grabbing them if that season is
 // requested later. Callers must pass ids they resolved themselves from queueForSeries.
 export async function removeQueueItems(queueIds) {
-  if (!queueIds.length) return { removed: 0 };
-
+  // One at a time, and one failure does not stop the rest. A season pack is several queue items for
+  // one download, so removing the first makes the others 404: gone is what was asked for.
+  const ids = [];
   for (const id of queueIds) {
-    await api(`/queue/${Number(id)}?removeFromClient=true&blocklist=false&skipRedownload=true`, {
-      method: "DELETE"
-    });
+    try {
+      await api(`/queue/${Number(id)}?removeFromClient=true&blocklist=false&skipRedownload=true`, {
+        method: "DELETE"
+      });
+      ids.push(id);
+    } catch (err) {
+      if (err.status === 404) ids.push(id);
+      else console.warn(`[hikari] could not remove sonarr queue item ${id}: ${err.message}`);
+    }
   }
 
   invalidate("sonarr:queue");
-  return { removed: queueIds.length };
+  return { removed: ids.length, ids };
 }
 
 // Search commands Sonarr is currently running for one series. Jellyseerr triggers a search the
@@ -328,6 +338,17 @@ export async function waitForSeries({ tmdbId, tvdbId, timeoutMs = 25000, interva
   }
 
   return null;
+}
+
+// Sonarr lists a new series before it has fetched the episodes, so there is a moment with none.
+export async function waitForEpisodes(seriesId, { timeoutMs = 30000, intervalMs = 1500 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const list = await episodes(seriesId).catch(() => []);
+    if (list.length > 0 || Date.now() >= deadline) return list;
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+    invalidate(`sonarr:episodes:${seriesId}`);
+  }
 }
 
 // Triggers a real indexer search and grab. Only ever called with ids Hikari resolved itself.
