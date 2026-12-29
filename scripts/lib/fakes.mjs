@@ -398,7 +398,7 @@ export async function startFakes({ scenario } = {}) {
 
       const url = new URL(req.url, "http://fake");
       const query = Object.fromEntries(url.searchParams);
-      const call = { service, method: req.method, path: url.pathname, query, body };
+      const call = { service, method: req.method, path: url.pathname, query, body, headers: req.headers };
       calls.push(call);
 
       let out;
@@ -409,6 +409,9 @@ export async function startFakes({ scenario } = {}) {
         res.end(JSON.stringify({ error: err.message }));
         return;
       }
+
+      // The webhook test aimed at a server that is not Hikari: any server answers it with something.
+      if (out === undefined && url.pathname === "/api/hooks/jellyfin") out = {};
 
       if (out === undefined) {
         call.unhandled = true;
@@ -749,7 +752,9 @@ export async function startFakes({ scenario } = {}) {
   // qBittorrent, under /api/v2. Cookie login, then plain text for the version.
   // ---------------------------------------------------------------------------------------------
 
-  const qbit = await serve("qbit", ({ path }) => {
+  const qbit = await serve("qbit", ({ path, body }) => {
+    // What qBittorrent sends for a bad password: a 200 that says so in the text.
+    if (path === "/api/v2/auth/login" && String(body ?? "").includes("wrong-password")) return text("Fails.");
     if (path === "/api/v2/auth/login") return text("Ok.", 200, { "Set-Cookie": "SID=fake-session; path=/" });
     if (path === "/api/v2/app/version") return text(state.qbit.version);
     if (path === "/api/v2/torrents/info") return state.qbit.torrents;

@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { config, enabled, recompute } from "./config.js";
 import { invalidate } from "./cache.js";
+import { explain, problem, writeState } from "./storage.js";
 
 // Runtime configuration, so a fresh install can be set up in the browser instead of in a file
 // you have to shell in to edit.
@@ -56,7 +56,7 @@ export const FIELDS = [
     type: "secret",
     group: "anilist",
     label: "Access token",
-    hint: "Optional. Adds your list status and progress. The Ani-Sync Jellyfin plugin holds one you can reuse"
+    hint: "Optional. Adds your list status and progress. The guide below shows how to get one"
   },
   {
     key: "anilist.allowWrites",
@@ -72,6 +72,13 @@ export const FIELDS = [
     group: "anilist",
     label: "Update my list as I watch in Jellyfin",
     hint: "Needs writing allowed and the Jellyfin Webhook plugin pointed at Hikari; the address and template are below"
+  },
+  {
+    key: "jellyfin.webhookUrl",
+    env: "JELLYFIN_WEBHOOK_URL",
+    type: "url",
+    group: "anilist",
+    label: "Webhook address"
   },
   {
     key: "animeRoot",
@@ -150,6 +157,8 @@ const BY_KEY = new Map(FIELDS.map(field => [field.key, field]));
 
 let overrides = {};
 let loadedFrom = null;
+// Set when a settings file is there but could not be read. See locked().
+let unreadable = false;
 
 function read(target, key) {
   return key.split(".").reduce((node, part) => (node == null ? node : node[part]), target);
@@ -267,27 +276,32 @@ export function apply() {
 
 export function load() {
   try {
-    if (!existsSync(FILE)) return { loaded: false, path: FILE };
     const parsed = JSON.parse(readFileSync(FILE, "utf8"));
     overrides = parsed && typeof parsed === "object" ? parsed : {};
     loadedFrom = FILE;
     apply();
     return { loaded: true, path: FILE, fields: FIELDS.filter(f => read(overrides, f.key) != null).length };
   } catch (err) {
+    if (err.code === "ENOENT") return { loaded: false, path: FILE };
+    unreadable = true;
+    const help = explain(err, FILE);
     console.error(`[hikari] could not read ${FILE}: ${err.message}`);
+    console.error(
+      `[hikari] Hikari stays locked until it can, because that file may say a login is required. ${
+        help ? [help.message, help.command].filter(Boolean).join(" ") : "Fix or remove the file, then restart."
+      }`
+    );
     return { loaded: false, path: FILE, error: err.message };
   }
 }
 
-function persist() {
-  const dir = dirname(FILE);
-  if (dir && dir !== "." && !existsSync(dir)) mkdirSync(dir, { recursive: true });
+// A settings file that exists but cannot be read may be the one that switches the login on. Carrying
+// on with the defaults served a private instance to anyone who could reach it, and the next save
+// replaced the file with a nearly empty one.
+export const locked = () => unreadable;
 
-  // Written 0600 through a temp file: this holds every API key you own, and a half-written
-  // file on a crash would lock you out of your own settings.
-  const temp = `${FILE}.tmp`;
-  writeFileSync(temp, JSON.stringify(overrides, null, 2), { mode: 0o600 });
-  renameSync(temp, FILE);
+function persist() {
+  writeState(FILE, overrides);
   loadedFrom = FILE;
 }
 
@@ -323,6 +337,7 @@ export function update(patch) {
   }
 
   const changed = [];
+  const before = structuredClone(overrides);
   for (const [key, value] of staged) {
     // Null means "stop overriding this", which is how a field is handed back to the environment.
     if (value === null) {
@@ -339,7 +354,14 @@ export function update(patch) {
 
   if (changed.length === 0) return { changed: [] };
 
-  persist();
+  // Put back if the write fails. Left in place, trying the same save again found nothing to change
+  // and reported success, with nothing on disk.
+  try {
+    persist();
+  } catch (err) {
+    overrides = before;
+    throw err;
+  }
   apply();
 
   // Every cached response was produced by the old configuration, including per-service version
@@ -398,9 +420,12 @@ const mask = value => {
 // Never returns a secret. The browser has no reason to read one back, and this response is the
 // thing most likely to end up in a screenshot or a bug report.
 export function describe() {
+  const storage = problem(FILE);
   return {
     path: loadedFrom,
-    writable: true,
+    writable: storage === null,
+    // Why a save would fail and what to run about it, so the screen can say so before you type.
+    storage,
     fields: FIELDS.map(field => {
       const overridden = read(overrides, field.key);
       const envValue = process.env[field.env];

@@ -46,7 +46,10 @@ export const config = {
     userId: (process.env.JELLYFIN_USER_ID || "").trim(),
     // Which library to scan. Left empty it is detected: the Shokofin VFS library if there is
     // one, else a library named "anime". Set it to skip the guess.
-    libraryId: (process.env.JELLYFIN_LIBRARY_ID || "").trim()
+    libraryId: (process.env.JELLYFIN_LIBRARY_ID || "").trim(),
+    // The address Jellyfin's Webhook plugin should call, for the Settings screen to hand out. Shown,
+    // and called only by its Test button. Blank shows the address the browser is on.
+    webhookUrl: trim(process.env.JELLYFIN_WEBHOOK_URL)
   },
   shoko: {
     url: trim(process.env.SHOKO_URL),

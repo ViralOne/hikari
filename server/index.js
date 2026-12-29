@@ -35,6 +35,7 @@ import * as fileProblems from "./files.js";
 import * as guard from "./guard.js";
 import * as ai from "./ai.js";
 import * as settings from "./settings.js";
+import * as webhook from "./webhook.js";
 import * as auth from "./auth.js";
 import { withinADay } from "./dates.js";
 import { request } from "./http.js";
@@ -108,6 +109,16 @@ app.use(
   })
 );
 
+// Ahead of the origin check and the login, because the calls those turn away are the ones worth
+// explaining: Jellyfin only logs a status code. A test sent by this process stops here, having shown
+// that the address works. It does nothing else, so it needs no credential.
+app.use(webhook.HOOK_PATH, async (c, next) => {
+  if (c.req.method !== "POST") return next();
+  if (webhook.claimProbe(c.req.header(webhook.PROBE_HEADER))) return c.json({ ok: true, note: "webhook reachable" });
+  await next();
+  webhook.recordRefusal(c.res.status, { hasCredential: Boolean(bearerToken(c) || c.req.query("token")) });
+});
+
 // Hono's c.req.json() parses the body regardless of Content-Type, so a cross-origin
 // <form enctype="text/plain"> is a simple request that would reach the mutating routes.
 // The origin check blocks that. A caller that sends application/json is let through whatever its
@@ -130,6 +141,13 @@ const hasToken = c => {
 };
 
 const sessionFor = c => auth.verify(auth.readCookie(c.req.header("cookie")));
+
+// Nothing is served while the settings file cannot be read: see settings.locked().
+app.use("/api/*", async (c, next) => {
+  const open = c.req.path === "/api/health/live" || (c.req.path === "/api/auth" && c.req.method === "GET");
+  if (!settings.locked() || open) return next();
+  return c.json({ error: "Hikari cannot read its settings file, so it is locked. Its log says how to fix it" }, 503);
+});
 
 // A Jellyfin-backed session, when it is switched on. Everything under /api is gated except the
 // auth routes, which have to be reachable to sign in, and the webhook when a token protects it.
@@ -1021,7 +1039,9 @@ app.get("/api/auth", c => {
     configured: state.configured,
     // Switched on but with no Jellyfin to ask is not signed in: nobody can be, and the login screen
     // says so rather than the app rendering over an API that refuses everything.
-    signedIn: Boolean(session) || !state.enabled,
+    signedIn: !settings.locked() && (Boolean(session) || !state.enabled),
+    // The settings file could not be read, so nobody gets in until it can.
+    locked: settings.locked(),
     user: session ? { name: session.name, admin: session.admin } : null
   });
 });
@@ -1148,6 +1168,18 @@ app.post("/api/settings/ai/:provider/refresh", async c => {
 app.post("/api/settings/test", async c => {
   const body = await c.req.json().catch(() => ({}));
   const service = String(body.service || "");
+
+  // AniList has one fixed address, so there is only a token to try.
+  if (service === "anilist") {
+    const token = String(body.key || config.anilist.token || "").trim();
+    if (!token) return c.json({ ok: false, error: "paste an access token first" }, 400);
+    try {
+      return c.json({ ok: true, detail: `signed in as ${await anilist.accountFor(token)}` });
+    } catch (err) {
+      return c.json({ ok: false, error: err.message });
+    }
+  }
+
   const submitted = String(body.url || "").replace(/\/+$/, "");
   const stored = Object.hasOwn(config, service) ? (config[service] ?? {}) : {};
   const storedUrl = String(stored.url || "");
@@ -1157,7 +1189,8 @@ app.post("/api/settings/test", async c => {
   // Hikari hands over the real API key in a header, one service at a time.
   const sameTarget = !submitted || submitted === storedUrl;
   if (!sameTarget && !body.key) {
-    return c.json({ ok: false, error: "testing a different URL needs its own key" }, 400);
+    const secret = service === "qbit" ? "password" : "key";
+    return c.json({ ok: false, error: `testing a different URL needs its own ${secret}` }, 400);
   }
 
   const url = submitted || storedUrl;
@@ -1178,7 +1211,7 @@ app.post("/api/settings/test", async c => {
   // hasOwn, not a plain lookup: probes.constructor is truthy and would have sent a request to
   // `${url}undefined` on any host the caller named.
   const probe = Object.hasOwn(probes, service) ? probes[service] : null;
-  if (!probe) return c.json({ error: `cannot test ${service || "an unnamed service"}` }, 400);
+  if (!probe && service !== "qbit") return c.json({ error: `cannot test ${service || "an unnamed service"}` }, 400);
   if (!url) return c.json({ ok: false, error: "a URL is required" }, 400);
 
   // Same validation the persisted values get, so this route cannot reach somewhere a saved
@@ -1190,6 +1223,11 @@ app.post("/api/settings/test", async c => {
   }
 
   try {
+    if (service === "qbit") {
+      const user = typeof body.user === "string" ? body.user.trim() : stored.user;
+      const pass = String(body.key || (sameTarget ? stored.pass : "") || "");
+      return c.json({ ok: true, detail: await qbit.test({ url, user, pass }) });
+    }
     const body2 = await request(service, `${url}${probe.path}`, {
       headers: { ...probe.headers, Accept: "application/json" },
       timeout: 10000
@@ -1199,6 +1237,22 @@ app.post("/api/settings/test", async c => {
     // The upstream body is deliberately not returned, same as everywhere else.
     return c.json({ ok: false, error: err.message });
   }
+});
+
+// Whether the Jellyfin webhook works: what is still switched off, and the last call that arrived.
+app.get("/api/settings/webhook", c => c.json(webhook.status()));
+
+// Calls the address given and reports whether it leads back here. The API token is not sent.
+app.post("/api/settings/webhook/test", async c => {
+  const body = await c.req.json().catch(() => ({}));
+  let url;
+  try {
+    url = settings.coerce({ key: "the address", type: "url" }, typeof body.url === "string" ? body.url : "");
+  } catch (err) {
+    return c.json({ ok: false, error: err.message, ...webhook.status() }, 400);
+  }
+  if (!url) return c.json({ ok: false, error: "an address is required", ...webhook.status() }, 400);
+  return c.json({ ...(await webhook.probe(url)), ...webhook.status() });
 });
 
 app.get("/api/autolink", c => c.json(autolink.status()));
@@ -1233,7 +1287,14 @@ app.post("/api/hooks/sonarr", async c => {
 // retrying a request that will never succeed.
 app.post("/api/hooks/jellyfin", async c => {
   const body = await c.req.json().catch(() => ({}));
-  return c.json(await scrobble.handle(body));
+  try {
+    const result = await scrobble.handle(body);
+    webhook.recordCall(result);
+    return c.json(result);
+  } catch (err) {
+    webhook.recordFailure(scrobble.parsePayload(body).event, err.message);
+    throw err;
+  }
 });
 
 app.post("/api/jellyfin/refresh", async c => {

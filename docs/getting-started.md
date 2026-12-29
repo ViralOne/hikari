@@ -24,6 +24,9 @@ necessary. Everything can be set in the app.
 docker compose up -d --build
 ```
 
+This needs Docker Compose 2.24 or newer (`docker compose version`). On an older one, which some NAS systems
+ship, replace the `env_file` block with `env_file: .env` and run `touch .env` first.
+
 Open `http://localhost:7997`. There is nothing to edit first: the app opens a welcome screen, you
 paste in your service addresses and keys, and each one has a **Test connection** button so you find
 out a key is wrong before you save it. Only Jellyseerr is required; the rest can be filled in later
@@ -42,6 +45,19 @@ a Docker service name all work. Inside Docker, `localhost` means the container, 
 
 What you save is written to `/cache/hikari-settings.json` at mode 600, which is why the compose file
 mounts `./cache`. Keep that volume and your setup survives rebuilds.
+
+### Who owns the cache folder
+
+Hikari runs as an unprivileged user, `10001:10001`, and has to be able to write to `/cache`. The compose
+files here take care of that with `hikari-init`, a container that runs once and exits. In **your own compose
+file**, do one of these:
+
+- Use a **named volume** (`hikari-cache:/cache`). A new one gets the right owner by itself.
+- Use a **folder**, and hand it over first: `mkdir -p cache && sudo chown 10001:10001 cache`.
+
+If you add a `user:` line, such as `user: "1000:1000"`, the folder or volume has to belong to that user
+instead. When Hikari cannot write there, Settings says so and shows the command that fixes it. See also
+[Troubleshooting](troubleshooting.md).
 
 The sidebar shows a status dot per service; hover one to see the detected version or the error.
 
@@ -94,11 +110,11 @@ services:
     build: .
     container_name: hikari
     restart: unless-stopped
-    env_file: .env
+    env_file: .env              # optional; leave this line out if you have no .env
     ports:
       - "7997:7997"
     volumes:
-      - ./cache:/cache          # keeps the AniList cache across rebuilds
+      - ./cache:/cache          # your settings; must belong to 10001:10001, see above
     networks:
       media_network:
         ipv4_address: 10.0.0.30 # a free address on that network
@@ -109,16 +125,25 @@ networks:
     name: media_network         # the network your other containers already use
 ```
 
-Then point `.env` at the internal addresses (`http://10.0.0.13:8989`) and set
-`JELLYSEERR_PUBLIC_URL` to the address your *browser* uses, so "Open in Jellyseerr" links work.
+Then use the internal addresses in Settings or `.env` (`http://10.0.0.13:8989`) and set
+`JELLYSEERR_PUBLIC_URL` (**Public URL** in Settings) to the address your *browser* uses, so "Open in Jellyseerr" links work.
 
 ### Running without Docker
 
 ```bash
 npm install
 npm run build
-npm start
+SETTINGS_FILE=./cache/settings.json AUTH_FILE=./cache/auth.json HIDDEN_FILE=./cache/hidden.json npm start
 ```
+
+The three paths matter outside Docker, where the default `/cache` usually does not exist and cannot be
+created.
+
+### Next steps
+
+- [Update AniList as you watch](jellyfin-anilist.md) in Jellyfin
+- [Turn on the login](security.md#requiring-a-login), especially if other people are on your network
+- [Reach it from outside](security.md#reaching-it-from-outside) without opening the port
 
 For frontend development with hot reload:
 

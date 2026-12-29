@@ -8,24 +8,44 @@ const NO_HASHES = new Map();
 
 let session = { cookie: null, expires: 0 };
 
-async function login() {
-  if (session.cookie && session.expires > Date.now()) return session.cookie;
+// Its own error text, because "qbittorrent responded 200" is what a wrong password used to read as.
+function loginError(status, message) {
+  const err = new UpstreamError("qbittorrent", status, message);
+  err.message = message;
+  return err;
+}
 
-  const body = new URLSearchParams({ username: config.qbit.user, password: config.qbit.pass });
+// Redirects are refused, not followed: the address was validated and its redirect target was not, and
+// a 307 would repeat the password there.
+function refuseRedirect(res) {
+  if (res.status >= 300 && res.status < 400) {
+    throw loginError(res.status, "that address redirects somewhere else. Use the final one, usually https:// instead of http://");
+  }
+}
+
+async function authenticate({ url, user, pass }) {
+  const body = new URLSearchParams({ username: user, password: pass });
   // qBittorrent bypasses http.request() because of its cookie login, so its calls are timed here to
   // keep it in the same latency table as everything else. The body read and the status check sit
   // inside the timed block so a rejected login counts as a failed call, not a fast success.
   const res = await timed("qbittorrent", async () => {
-    const response = await fetch(`${config.qbit.url}/api/v2/auth/login`, {
+    const response = await fetch(`${url}/api/v2/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: config.qbit.url },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: url },
       body,
+      redirect: "manual",
       signal: AbortSignal.timeout(15000)
     });
+    refuseRedirect(response);
     const text = (await response.text()).trim();
-    if (!response.ok || (text && text !== "Ok.")) {
-      throw new UpstreamError("qbittorrent", response.status, text || "login rejected");
+    if (response.status === 403) {
+      throw loginError(403, "qBittorrent refused the login. After several failed attempts it blocks an address for a while: wait, or restart qBittorrent");
     }
+    if (response.status === 401 || text === "Fails.") {
+      throw loginError(response.status, "qBittorrent rejected that username or password");
+    }
+    if (!response.ok) throw new UpstreamError("qbittorrent", response.status, text);
+    if (text && text !== "Ok.") throw loginError(response.status, "that address answered, but not like qBittorrent's Web UI");
     return response;
   });
 
@@ -33,10 +53,42 @@ async function login() {
     .map(value => value.split(";")[0])
     .find(value => /^(?:QBT_)?SID/i.test(value));
 
-  if (!cookie) throw new UpstreamError("qbittorrent", res.status, "no session cookie returned");
-
-  session = { cookie, expires: Date.now() + 25 * 60 * 1000 };
+  if (!cookie) throw loginError(res.status, "qBittorrent accepted the login but returned no session cookie");
   return cookie;
+}
+
+// The session belongs to the address and account it was opened with. Changing either in Settings
+// used to keep the old one for up to 25 minutes, sending it to the new address and hiding a password
+// that did not work.
+async function login() {
+  const { url, user, pass } = config.qbit;
+  const owner = JSON.stringify([url, user, pass]);
+  if (session.cookie && session.owner === owner && session.expires > Date.now()) return session.cookie;
+  session = { cookie: null, expires: 0 };
+  const cookie = await authenticate({ url, user, pass });
+  session = { cookie, owner, expires: Date.now() + 25 * 60 * 1000 };
+  return cookie;
+}
+
+async function readVersion(url, cookie) {
+  return timed("qbittorrent", async () => {
+    const res = await fetch(`${url}/api/v2/app/version`, {
+      headers: { Cookie: cookie, Referer: url },
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000)
+    });
+    refuseRedirect(res);
+    if (!res.ok) throw new UpstreamError("qbittorrent", res.status, await res.text());
+    // Shown in Settings, so only something that reads as a version is passed on.
+    const version = (await res.text()).trim();
+    if (!/^v?\d[\w.+-]{0,30}$/.test(version)) throw loginError(res.status, "that address answered, but not like qBittorrent's Web UI");
+    return version;
+  });
+}
+
+/** Signs in with values that may not be saved yet and reads the version. Touches no saved session. */
+export async function test(credentials) {
+  return readVersion(credentials.url, await authenticate(credentials));
 }
 
 // A qBittorrent restart invalidates the cached session, so the first call afterwards answers 403.
@@ -119,15 +171,14 @@ const ACTIVE = new Set(["downloading", "metaDL", "stalledDL", "queuedDL", "force
 
 export function version() {
   return cached("qbit:version", 5 * 60 * 1000, async () => {
-    const cookie = await login();
-    return timed("qbittorrent", async () => {
-      const res = await fetch(`${config.qbit.url}/api/v2/app/version`, {
-        headers: { Cookie: cookie, Referer: config.qbit.url },
-        signal: AbortSignal.timeout(15000)
-      });
-      if (!res.ok) throw new UpstreamError("qbittorrent", res.status, await res.text());
-      return (await res.text()).trim();
-    });
+    try {
+      return await readVersion(config.qbit.url, await login());
+    } catch (err) {
+      // The session died with a restart of qBittorrent; one fresh login, like api() does.
+      if (!session.cookie || err.status !== 403) throw err;
+      session = { cookie: null, expires: 0 };
+      return readVersion(config.qbit.url, await login());
+    }
   });
 }
 

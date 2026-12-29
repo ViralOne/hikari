@@ -31,7 +31,7 @@
 - True episode counts from AniDB through Shoko, including which episodes are genuinely missing
 - Repairs the two things that habitually break: files AniDB never matched, and Jellyfin watch history orphaned by a Shokofin rebuild
 - AniList list status and episode progress, editable, off by default
-- **Scrobbling**: Jellyfin's webhook moves your AniList progress forward as you finish episodes, only for series scoped to one entry, only forward, off by default
+- **Scrobbling**: Jellyfin's webhook moves your AniList progress forward as you finish episodes, only for series scoped to one entry, only forward, off by default. [Set it up](docs/jellyfin-anilist.md)
 - Optional Jellyfin login, so the door is shut without Hikari keeping any accounts of its own
 - Setup entirely in the browser, with no configuration file needed and a connection test per service
 - Built for a phone as well as a desk: bottom tab bar, bottom sheets, no horizontal scrolling
@@ -66,6 +66,7 @@ Jellyseerr is required. Full instructions: [docs/getting-started.md](docs/gettin
 - [Configuration](docs/configuration.md): every setting and where values come from
 - [Requesting](docs/requesting.md): how a season is chosen and duplicates prevented
 - [Library and links](docs/library.md): what "missing" really means, Shoko repair, title matching
+- [Jellyfin and AniList](docs/jellyfin-anilist.md): update your AniList list as you watch
 - [Setting up Sonarr for anime](docs/anime-sonarr.md): download rules, custom formats and qBittorrent settings that keep duplicates and unreadable releases out
 - [Security](docs/security.md): the threat model and `HIKARI_TOKEN`
 - [API](docs/api.md) and [Homepage widget](docs/homepage-widget.md)

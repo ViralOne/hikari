@@ -3,7 +3,7 @@ import { login } from "../api";
 
 // Credentials go straight to Jellyfin and never reach anything Hikari stores. The form keeps
 // them in component state only for as long as the request takes.
-export function Login(props: { configured: boolean; onSignedIn: () => Promise<boolean> }) {
+export function Login(props: { configured: boolean; locked: boolean; onSignedIn: () => Promise<boolean> }) {
   const [username, setUsername] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -32,6 +32,7 @@ export function Login(props: { configured: boolean; onSignedIn: () => Promise<bo
 
   return (
     <div class="login">
+      <Show when={!props.locked} fallback={<Locked />}>
       <form class="login-card" onSubmit={submit}>
         <div class="brand-mark large" />
         <h1 class="setup-title">Sign in</h1>
@@ -88,6 +89,25 @@ export function Login(props: { configured: boolean; onSignedIn: () => Promise<bo
           signed session cookie.
         </p>
       </form>
+      </Show>
+    </div>
+  );
+}
+
+/** Signing in cannot help here, so there is no form to fill in. */
+function Locked() {
+  return (
+    <div class="login-card" role="alert">
+      <div class="brand-mark large" />
+      <h1 class="setup-title">Hikari is locked</h1>
+      <p class="setup-lede">
+        Its settings file exists but cannot be read, usually because the folder belongs to another user. It may
+        be what requires a login, so nothing is shown until it can be.
+      </p>
+      <p class="setup-foot">
+        Run <code>docker logs hikari</code> on the server. It shows the command that fixes this. Restart Hikari
+        afterwards.
+      </p>
     </div>
   );
 }
