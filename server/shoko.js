@@ -160,9 +160,13 @@ export function fileIndex() {
           // alone for a while, so AniDB gets its chance before anything is linked by hand.
           created: file.Created ?? null
         };
+        // Shoko keeps the record of a file Sonarr has since replaced, and marks its place as not
+        // accessible. There is nothing left to link, so it is not a problem to report; and it must
+        // not stand in for a file that is there under the same name.
+        const gone = location.IsAccessible === false;
         const tail = pathTail(location.RelativePath);
-        if (tail) byTail.set(tail, entry);
-        if (!linked && !counted.has(file.ID)) {
+        if (tail && !(gone && byTail.has(tail))) byTail.set(tail, entry);
+        if (!linked && !gone && !counted.has(file.ID)) {
           counted.add(file.ID);
           unlinkedFiles.push(entry);
         }

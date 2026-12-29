@@ -96,10 +96,17 @@ Check a release name against your rules with Sonarr's parser:
 
 ### Delay profile
 
-**60 minute torrent delay** on the default delay profile. Fansub groups often post a v2 or a better encode
+**120 minute torrent delay** on the default delay profile. Fansub groups often post a v2 or a better encode
 shortly after the first upload; with no delay Sonarr grabbed the first, then again for each improvement. With
-the delay it waits an hour after a release appears and grabs the best one. "Bypass if highest quality" stays on,
+the delay it waits two hours after a release appears and grabs the best one. An hour was not always enough: a
+group that posts first ran out its hour before Sonarr picked the better release. "Bypass if highest quality" stays on,
 so a Bluray-1080p release is still grabbed at once.
+
+### Release profile
+
+To never grab a group whose releases are always replaced, add a release profile (Settings, Profiles, Release
+Profiles) with its name under **Must Not Contain** and no tags. An episode only that group released is then not
+grabbed automatically.
 
 ## qBittorrent
 
@@ -186,4 +193,4 @@ The languages that count as watchable are set with `WATCH_LANGUAGES` (default `e
 | Subtitles in the wrong language or none | Release name lied; No subtitles → Find better. Add the group's marker to *Anime Foreign Subs Only* |
 | A preferred group is never grabbed | A negative rule matches its name: check with `/api/v3/parse` (the Erai-raws case) |
 | Sonarr says "Not a Custom Format upgrade" for a better release | The file it has scores higher; the negative rule for what is wrong with it is missing |
-| The same episode downloads again and again | Upgrade churn: check the minimum upgrade score (100) and the 60 minute delay |
+| The same episode downloads again and again | Upgrade churn: check the minimum upgrade score (100) and the 120 minute delay. If the first grab is always the same group, block it with a release profile |

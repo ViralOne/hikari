@@ -28,6 +28,15 @@ const shokoFiles = Array.from({ length: 4150 }, (_, i) => ({
   Locations: [{ RelativePath: `Show/Season 1/file ${i + 1}.mkv` }]
 }));
 
+// What an upgrade leaves behind: the replaced file's record, its place no longer accessible.
+const at = (path, IsAccessible) => ({ RelativePath: path, IsAccessible });
+shokoFiles.push(
+  { ID: 9001, Size: 1, SeriesIDs: [], Locations: [at("Upgraded/Season 1/e12 WEBRip.mkv", false)] },
+  { ID: 9002, Size: 1, SeriesIDs: [], Locations: [at("Moved/Season 1/old.mkv", false), at("Moved/Season 1/new.mkv", true)] },
+  { ID: 9003, Size: 1, SeriesIDs: [], Locations: [at("Same/Season 1/e1.mkv", true)] },
+  { ID: 9004, Size: 1, SeriesIDs: [], Locations: [at("Same/Season 1/e1.mkv", false)] }
+);
+
 const deleted = [];
 let episodeReads = 0;
 let movieRequested = false;
@@ -88,7 +97,12 @@ console.log("\nshoko");
 const detail = await shoko.fileDetail(9);
 check("every episode of a long show is read, past the first page", detail.episodes.length === 250, `${detail.episodes.length}`);
 const index = await shoko.fileIndex();
-check("a library of more than 4,000 files is read whole", index.byTail.size === 4150, `${index.byTail.size}`);
+check("a library of more than 4,000 files is read whole", index.total === 4154, `${index.total}`);
+const listed = id => index.unlinkedFiles.find(file => file.fileId === id);
+check("a file that was replaced and deleted is not reported as unlinked", !listed(9001) && !listed(9004));
+check("one that only moved still is, at the place it is now", listed(9002)?.path === "Moved/Season 1/new.mkv", listed(9002)?.path);
+check("a deleted copy does not hide the file that took its name", index.byTail.get(shoko.pathTail("Same/Season 1/e1.mkv"))?.fileId === 9003);
+check("files with no word on access are still reported", Boolean(listed(1)));
 
 console.log("\njellyseerr");
 const anime = { id: 1, title: { english: "Nowhere", romaji: "Nowhere", native: null }, format: "TV" };
