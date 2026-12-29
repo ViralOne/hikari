@@ -15,6 +15,14 @@ function loginError(status, message) {
   return err;
 }
 
+// Redirects are refused, not followed: the address was validated and its redirect target was not, and
+// a 307 would repeat the password there.
+function refuseRedirect(res) {
+  if (res.status >= 300 && res.status < 400) {
+    throw loginError(res.status, "that address redirects somewhere else. Use the final one, usually https:// instead of http://");
+  }
+}
+
 async function authenticate({ url, user, pass }) {
   const body = new URLSearchParams({ username: user, password: pass });
   // qBittorrent bypasses http.request() because of its cookie login, so its calls are timed here to
@@ -25,8 +33,10 @@ async function authenticate({ url, user, pass }) {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: url },
       body,
+      redirect: "manual",
       signal: AbortSignal.timeout(15000)
     });
+    refuseRedirect(response);
     const text = (await response.text()).trim();
     if (response.status === 403) {
       throw loginError(403, "qBittorrent refused the login. After several failed attempts it blocks an address for a while: wait, or restart qBittorrent");
@@ -64,10 +74,15 @@ async function readVersion(url, cookie) {
   return timed("qbittorrent", async () => {
     const res = await fetch(`${url}/api/v2/app/version`, {
       headers: { Cookie: cookie, Referer: url },
+      redirect: "manual",
       signal: AbortSignal.timeout(15000)
     });
+    refuseRedirect(res);
     if (!res.ok) throw new UpstreamError("qbittorrent", res.status, await res.text());
-    return (await res.text()).trim();
+    // Shown in Settings, so only something that reads as a version is passed on.
+    const version = (await res.text()).trim();
+    if (!/^v?\d[\w.+-]{0,30}$/.test(version)) throw loginError(res.status, "that address answered, but not like qBittorrent's Web UI");
+    return version;
   });
 }
 

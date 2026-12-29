@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { startFakes } from "./lib/fakes.mjs";
 import { startHikari } from "./lib/harness.mjs";
 
@@ -485,6 +486,25 @@ try {
     check("qBittorrent can be tested before it is saved", good.ok === true && good.detail === "v5.0.3", JSON.stringify(good));
     const wrong = await qbitTest({ url: fakes.urls.qbit, user: "admin", key: "wrong-password" });
     check("a wrong password is called one", wrong.ok === false && /username or password/.test(wrong.error), wrong.error);
+    // A server that accepts the login, then points somewhere else or answers with something private.
+    let mode = "login";
+    const trap = createServer((req, res) => {
+      const login = req.url.endsWith("/auth/login");
+      if (mode === "login" || (mode === "version" && !login)) res.writeHead(307, { Location: `${fakes.urls.qbit}${req.url}` }).end();
+      else res.writeHead(200, login ? { "Set-Cookie": "SID=x" } : {}).end(login ? "Ok." : "private page text");
+    });
+    await new Promise(resolve => trap.listen(0, "127.0.0.1", resolve));
+    const trapUrl = `http://127.0.0.1:${trap.address().port}`;
+    for (mode of ["login", "version"]) {
+      const calls = fakes.calls.length;
+      const res = await qbitTest({ url: trapUrl, user: "admin", key: "pw" });
+      const followed = fakes.calls.slice(calls).some(call => call.service === "qbit" && call.body === "username=admin&password=pw");
+      check(`a redirected ${mode} is refused, not followed`, res.ok === false && /redirects/.test(res.error) && !followed, res.error);
+    }
+    mode = "text";
+    const leaked = await qbitTest({ url: trapUrl, user: "admin", key: "pw" });
+    check("text that is not a version is never shown", leaked.ok === false && !JSON.stringify(leaked).includes("private"), leaked.error);
+    trap.close();
     const elsewhere = await qbitTest({ url: "http://127.0.0.1:9" });
     check("a stored password is not offered to another address", elsewhere.ok === false && /own password/.test(elsewhere.error), elsewhere.error);
     const account = await post("/api/settings/test", { service: "anilist", key: "typed-token" });
