@@ -465,8 +465,73 @@ try {
     for (let i = 0; i < 50 && mappingReads() === readsBefore; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
     check("the fake release guard starts without a restart", fresh.logs().includes("fake release guard every"));
     check("and the id mapping is fetched", mappingReads() > readsBefore);
+
+    // Editable, and changeable again after it has been saved once.
+    const hookField = async () => (await readJson(await fresh.call("/api/settings"))).fields.find(field => field.key === "jellyfin.webhookUrl");
+    const saveHook = value => fresh.call("/api/settings", { method: "POST", body: { "jellyfin.webhookUrl": value } });
+    for (const address of ["https://deck.example/api/hooks/jellyfin", "http://hikari:7997/api/hooks/jellyfin"]) {
+      const res = await saveHook(address);
+      const field = await hookField();
+      check(`the webhook address can be set to ${address}`, res.status === 200 && field?.value === address, `${res.status} ${field?.value}`);
+    }
+    check("an address that is not a URL is refused", (await saveHook("not a url")).status === 400);
+    await saveHook("");
+    check("and clearing it goes back to the default", !(await hookField())?.value);
+
+    console.log("\nconnection tests");
+    const post = async (path, body, options = {}) => readJson(await fresh.call(path, { method: "POST", body, ...options }));
+    const qbitTest = body => post("/api/settings/test", { service: "qbit", ...body });
+    const good = await qbitTest({ url: fakes.urls.qbit, user: "admin", key: "right" });
+    check("qBittorrent can be tested before it is saved", good.ok === true && good.detail === "v5.0.3", JSON.stringify(good));
+    const wrong = await qbitTest({ url: fakes.urls.qbit, user: "admin", key: "wrong-password" });
+    check("a wrong password is called one", wrong.ok === false && /username or password/.test(wrong.error), wrong.error);
+    const elsewhere = await qbitTest({ url: "http://127.0.0.1:9" });
+    check("a stored password is not offered to another address", elsewhere.ok === false && /own password/.test(elsewhere.error), elsewhere.error);
+    const account = await post("/api/settings/test", { service: "anilist", key: "typed-token" });
+    check("an AniList token names its account", account.ok === true && /signed in as/.test(account.detail), JSON.stringify(account));
+
+    console.log("\nthe webhook test");
+    const hookTest = url => post("/api/settings/webhook/test", { url });
+    const mine = `${fresh.base}/api/hooks/jellyfin`;
+    const reached = await hookTest(mine);
+    check("its own address passes", reached.ok === true, JSON.stringify(reached));
+    check("and is not mistaken for a call from Jellyfin", reached.lastCall === null && reached.lastRefused === null);
+    check("what is still switched off is listed", ["anilist-writes-off", "scrobbling-off"].every(item => reached.problems.includes(item)), reached.problems?.join());
+    const stranger = await hookTest(`${fakes.urls.sonarr}/api/hooks/jellyfin`);
+    check("another server answering there fails", stranger.ok === false && /never reached this Hikari/.test(stranger.error), stranger.error);
+    check("nothing listening fails", (await hookTest("http://127.0.0.1:9/api/hooks/jellyfin")).ok === false);
+    check("any other path is refused without a call", /has to end in/.test((await hookTest(`${fakes.urls.sonarr}/api/v3/command`)).error));
+    check("the link-local range is refused", (await hookTest("http://169.254.169.254/api/hooks/jellyfin")).ok === false);
+    const forged = await fetch(mine, { method: "POST", headers: { "Content-Type": "application/json", "X-Hikari-Probe": "made-up" }, body: '{"event":"PlaybackStop"}' });
+    check("an invented probe value is an ordinary call", (await readJson(forged)).reason === "not-a-finished-episode");
+    const seen = await readJson(await fresh.call("/api/settings/webhook"));
+    check("a call from Jellyfin is shown with its reason", seen.lastCall?.outcome === "ignored" && seen.lastCall.reason === "not-a-finished-episode", JSON.stringify(seen));
+    const plain = await fetch(mine, { method: "POST", headers: { "Content-Type": "text/plain" }, body: "{}" });
+    const refused = await readJson(await fresh.call("/api/settings/webhook"));
+    check("a call without the JSON header is refused, and the reason shown", plain.status === 403 && refused.lastRefused?.reason === "content-type", `${plain.status} ${JSON.stringify(refused.lastRefused)}`);
+    check("without losing the last one that worked", refused.lastCall?.reason === "not-a-finished-episode");
   } finally {
     fresh.stop();
+  }
+
+  const guarded = await startHikari({ fakes, env: { HIKARI_TOKEN: "s3cret-token", AUTH: "1" } });
+  logs.push(guarded.logs);
+  try {
+    const hookPath = "/api/hooks/jellyfin";
+    const ping = token => guarded.call(hookPath, { method: "POST", body: { event: "Test" }, token });
+    const hookStatus = async () => readJson(await guarded.call("/api/settings/webhook", { token: "s3cret-token" }));
+    check("the webhook status needs the login", (await guarded.call("/api/settings/webhook")).status === 401);
+    check("and so does its test", (await guarded.call("/api/settings/webhook/test", { method: "POST", body: { url: `${guarded.base}${hookPath}` } })).status === 401);
+    check("a call with no token is refused as that", (await ping()).status === 401 && (await hookStatus()).lastRefused?.reason === "no-token");
+    check("and a wrong one as that", (await ping("nope")).status === 401 && (await hookStatus()).lastRefused?.reason === "wrong-token");
+    const before = fakes.calls.length;
+    const test = await readJson(await guarded.call("/api/settings/webhook/test", { method: "POST", token: "s3cret-token", body: { url: `${fakes.urls.sonarr}${hookPath}` } }));
+    const sent = fakes.calls.slice(before).filter(call => call.path === hookPath);
+    check("testing another address never sends it the API token", test.ok === false && sent.length === 1 && !JSON.stringify(sent).includes("s3cret-token"));
+    check("its own address passes with the login on", (await readJson(await guarded.call("/api/settings/webhook/test", { method: "POST", token: "s3cret-token", body: { url: `${guarded.base}${hookPath}` } }))).ok === true);
+    check("the right token clears the refusal", (await ping("s3cret-token")).status === 200 && (await hookStatus()).lastRefused === null);
+  } finally {
+    guarded.stop();
   }
   check("on loopback there is no such warning", !hikari.logs().includes("anyone who can reach this port"));
 

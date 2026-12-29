@@ -2,13 +2,16 @@ import { createMemo, createSignal, For, Loading, Show } from "solid-js";
 import {
   generateToken,
   getSettings,
+  getWebhookStatus,
   removeToken,
   saveSettings,
   testService,
+  testWebhook,
   type SettingField
 } from "../api";
 import { AiModelPicker, AiProviderChoice } from "../components/AiModels";
 import { Icon } from "../components/Icon";
+import { WebhookStatus } from "../components/WebhookStatus";
 
 // Groups in the order a first run wants them: the one required service, then the ones that add
 // the most, then the switches.
@@ -51,11 +54,12 @@ const GROUPS: Array<{
     enabledKey: "shoko"
   },
   { id: "radarr", title: "Radarr", blurb: "Library badges for films.", testable: true, enabledKey: "radarr" },
-  { id: "qbit", title: "qBittorrent", blurb: "The torrent activity view.", enabledKey: "qbit" },
+  { id: "qbit", title: "qBittorrent", blurb: "The torrent activity view.", testable: true, enabledKey: "qbit" },
   {
     id: "anilist",
     title: "AniList",
     blurb: "Optional. Adds your own list status and progress.",
+    testable: true,
     enabledKey: "anilistList"
   },
   {
@@ -94,6 +98,23 @@ const WEBHOOK_TEMPLATE = `{
   "saveReason": "{{SaveReason}}",
   "userId": "{{UserId}}"
 }`;
+// Edited in the webhook panel, next to its Copy button, rather than among the ordinary fields.
+const WEBHOOK_KEY = "jellyfin.webhookUrl";
+const WEBHOOK_PATH = "/api/hooks/jellyfin";
+const ANILIST_GUIDE = "https://github.com/ViralOne/hikari/blob/main/docs/jellyfin-anilist.md";
+/** The field each service keeps its secret in, where it is not `key`. */
+const SECRET_FIELD: Record<string, string> = { qbit: "pass", anilist: "token" };
+
+/** A bare address gets the webhook path, since nothing else on Hikari answers Jellyfin. */
+const withWebhookPath = (value: string): string => {
+  const typed = value.trim();
+  try {
+    const url = new URL(typed);
+    return url.pathname === "/" && !url.search ? `${url.origin}${WEBHOOK_PATH}` : typed;
+  } catch {
+    return typed;
+  }
+};
 type TestResult = { ok: boolean; detail?: string; error?: string };
 
 const fetchSettings = (_token: number) => getSettings();
@@ -161,9 +182,10 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
   const test = async (group: string) => {
     setTests(prev => ({ ...prev, [group]: "running" }));
     const url = draft()[`${group}.url`];
-    const key = draft()[`${group}.key`];
+    const key = draft()[`${group}.${SECRET_FIELD[group] ?? "key"}`];
+    const user = draft()[`${group}.user`];
     try {
-      const result = await testService(group, url ? String(url) : undefined, key ? String(key) : undefined);
+      const result = await testService(group, url ? String(url) : undefined, key ? String(key) : undefined, user === undefined ? undefined : String(user));
       setTests(prev => ({ ...prev, [group]: result }));
     } catch (err) {
       setTests(prev => ({
@@ -173,11 +195,29 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
     }
   };
 
+  const [hookTick, setHookTick] = createSignal(0);
+  // Reread after a save too, since that is what clears most of what it lists. Never fatal: the page
+  // is still the way to fix things when this one read fails.
+  const readHook = (_token: number) => getWebhookStatus().catch(() => null);
+  const hookStatus = createMemo(() => readHook(tick() + hookTick()));
+  const [hookTest, setHookTest] = createSignal<TestResult | "running" | null>(null);
+
+  const testHook = async (url: string) => {
+    setHookTest("running");
+    try {
+      const { ok, error } = await testWebhook(url);
+      setHookTest({ ok, error });
+    } catch (err) {
+      setHookTest({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    setHookTick(value => value + 1);
+  };
+
   const fieldsFor = (group: string) => data().fields.filter(field => field.group === group);
 
   // A managed field has its own control, so it must not also appear as an input the save button
   // would try to send. The server refuses it, which would only ever read as a bug here.
-  const editableFieldsFor = (group: string) => fieldsFor(group).filter(field => !field.managed);
+  const editableFieldsFor = (group: string) => fieldsFor(group).filter(field => !field.managed && field.key !== WEBHOOK_KEY);
 
   const tokenField = createMemo(() => data().fields.find(field => field.key === "token") ?? null);
 
@@ -270,6 +310,28 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
               Back
             </button>
           </div>
+        </Show>
+
+        {/* Said before anyone fills the form in, not after they press save and lose nothing but time. */}
+        <Show when={data().storage}>
+          {storage => {
+            let command: HTMLInputElement | undefined;
+            return (
+              <div class="notice bad" role="alert">
+                <strong>Settings cannot be saved yet.</strong> {storage().message}
+                <Show when={storage().command}>
+                  {value => (
+                    <div class="token-value storage-fix">
+                      <input ref={command} class="field" readonly value={value()} spellcheck={false} aria-label="Command that fixes it" onFocus={event => event.currentTarget.select()} />
+                      <button class="btn tiny" onClick={() => copy(value(), command)}>
+                        Copy
+                      </button>
+                    </div>
+                  )}
+                </Show>
+              </div>
+            );
+          }}
         </Show>
 
         <Show when={outcome()}>
@@ -502,29 +564,62 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
                     <p class="setup-hint">
                       With "Update my list as I watch" on, install Jellyfin's <strong>Webhook</strong> plugin, add a{" "}
                       <strong>Generic Destination</strong> pointed here, tick <em>Playback Stop</em> and{" "}
-                      <em>User Data Saved</em>, enable <em>Send All Properties</em> or paste the template below, and
-                      set the request content type to <code>application/json</code>.
+                      <em>User Data Saved</em>, tick <em>Episodes</em>, enable <em>Send All Properties</em> or paste the template below, and
+                      add the request header <code>Content-Type: application/json</code>.{" "}
+                      <a href={ANILIST_GUIDE} target="_blank" rel="noreferrer">
+                        Step by step guide
+                      </a>
                     </p>
                     {(() => {
                       let urlInput: HTMLInputElement | undefined;
                       let templateInput: HTMLTextAreaElement | undefined;
-                      const webhookUrl = () => `${location.origin}/api/hooks/jellyfin`;
+                      const defaultUrl = `${location.origin}${WEBHOOK_PATH}`;
+                      const saved = () => String(data().fields.find(field => field.key === WEBHOOK_KEY)?.value ?? "");
+                      // An emptied box stays empty while you type; copying it gives the default.
+                      const shown = () => String(draft()[WEBHOOK_KEY] ?? (saved() || defaultUrl));
                       return (
                         <>
                           <div class="token-value">
                             <input
                               ref={urlInput}
                               class="field"
-                              readonly
-                              value={webhookUrl()}
+                              value={shown()}
+                              placeholder={defaultUrl}
+                              autocomplete="off"
                               spellcheck={false}
-                              onFocus={event => event.currentTarget.select()}
+                              onInput={event => edit(WEBHOOK_KEY, event.currentTarget.value)}
+                              onBlur={event => {
+                                const full = withWebhookPath(event.currentTarget.value);
+                                if (full !== shown()) edit(WEBHOOK_KEY, full);
+                              }}
                               aria-label="Webhook address"
                             />
-                            <button class="btn tiny" onClick={() => copy(webhookUrl(), urlInput)}>
+                            <button class="btn tiny" onClick={() => copy(withWebhookPath(shown()) || defaultUrl, urlInput)}>
                               Copy
                             </button>
+                            <button
+                              class="btn tiny"
+                              disabled={hookTest() === "running"}
+                              onClick={() => testHook(withWebhookPath(shown()) || defaultUrl)}
+                            >
+                              {hookTest() === "running" ? "Testing…" : "Test webhook"}
+                            </button>
                           </div>
+                          <Show when={settled(hookTest() ?? undefined)}>
+                            {result => (
+                              <div class={["notice", result().ok ? "ok" : "bad"]} role="status" aria-live="polite">
+                                {result().ok
+                                  ? "This address leads to Hikari. To check Jellyfin's side, mark any episode as played there, then test again: the last call it made shows below."
+                                  : `That did not work from Hikari: ${result().error}. If Jellyfin runs on another network it may still get through.`}
+                              </div>
+                            )}
+                          </Show>
+                          <Show when={hookStatus()}>{status => <WebhookStatus status={status()} />}</Show>
+                          <p class="setup-hint">
+                            The address Jellyfin can reach Hikari on, which may differ from the one in your browser.
+                            Changing it here only changes what is copied: paste it into the plugin too. Clear it and
+                            save to go back to this page's address.
+                          </p>
                           <Show when={tokenField()?.set}>
                             <p class="setup-hint">
                               An API token is set, so add a request header on the destination:{" "}

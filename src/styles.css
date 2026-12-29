@@ -1515,6 +1515,23 @@ select.field {
   resize: vertical;
 }
 
+.token-panel .token-value {
+  flex-wrap: wrap;
+}
+
+.token-panel .token-value .field {
+  flex-basis: 220px;
+}
+
+.storage-fix {
+  margin-top: 8px;
+}
+
+.setup-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
 .token-actions {
   display: flex;
   gap: 8px;

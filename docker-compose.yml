@@ -1,12 +1,33 @@
 services:
+  # Runs once and exits. Docker creates ./cache as root, which Hikari, running as an unprivileged
+  # user, could not write to. Leaves the folder alone once it belongs to anyone else.
+  hikari-init:
+    build: .
+    image: hikari:local
+    user: "0:0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['if [ "$$(stat -c %u /cache)" = 0 ]; then chown hikari:hikari /cache; fi']
+    healthcheck:
+      disable: true
+    volumes:
+      - ./cache:/cache
+
   hikari:
     build: .
     image: hikari:local
     container_name: hikari
     restart: unless-stopped
-    # Optional now: everything can be set in the app under Settings. Keep it if you would
-    # rather configure by file.
-    env_file: .env
+    depends_on:
+      hikari-init:
+        condition: service_completed_successfully
+    # Optional: everything can be set in the app under Settings. Create one if you would rather
+    # configure by file. Needs Docker Compose 2.24 or newer.
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "7997:7997"
     volumes:

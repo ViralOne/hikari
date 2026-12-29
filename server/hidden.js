@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { invalidate } from "./cache.js";
+import { writeState } from "./storage.js";
 
 // Titles you have said you are not interested in. Discover, the schedule and the Homepage widget
 // stop showing them; search and the detail panel do not, because a title you typed the name of is
@@ -36,13 +36,7 @@ export function load() {
   }
 }
 
-function persist() {
-  const dir = dirname(FILE);
-  if (dir && dir !== "." && !existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const temp = `${FILE}.tmp`;
-  writeFileSync(temp, JSON.stringify({ hidden: list() }, null, 2), { mode: 0o600 });
-  renameSync(temp, FILE);
-}
+const persist = () => writeState(FILE, { hidden: list() });
 
 export function list() {
   return [...hidden.entries()]

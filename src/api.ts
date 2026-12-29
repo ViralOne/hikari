@@ -447,6 +447,8 @@ export type SettingField = {
 export type Settings = {
   path: string | null;
   writable: boolean;
+  /** Why saving would fail and the command that fixes it, or null when it would work. */
+  storage: { message: string; command: string | null } | null;
   configured: boolean;
   fields: SettingField[];
   enabled: Record<string, boolean>;
@@ -456,6 +458,8 @@ export type AuthState = {
   enabled: boolean;
   configured: boolean;
   signedIn: boolean;
+  /** The settings file exists but cannot be read, so the server refuses everything. */
+  locked?: boolean;
   user: { name: string; admin: boolean } | null;
 };
 
@@ -506,11 +510,36 @@ export const removeToken = () =>
     headers: TOKEN_HEADERS
   });
 
-export const testService = (service: string, url?: string, key?: string) =>
+/** `key` is the service's secret, whatever it is called there: a password for qBittorrent. */
+export const testService = (service: string, url?: string, key?: string, user?: string) =>
   json<{ ok: boolean; detail?: string; error?: string }>("/api/settings/test", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ service, url, key })
+    body: JSON.stringify({ service, url, key, user })
+  });
+
+export type WebhookCall = {
+  at: number;
+  event: string;
+  outcome: "updated" | "ignored" | "test" | "failed";
+  reason: string | null;
+  title: string | null;
+  progress: number | null;
+};
+
+export type WebhookStatus = {
+  problems: string[];
+  lastCall: WebhookCall | null;
+  lastRefused: { at: number; reason: string } | null;
+};
+
+export const getWebhookStatus = () => json<WebhookStatus>("/api/settings/webhook");
+
+export const testWebhook = (url: string) =>
+  json<WebhookStatus & { ok: boolean; error?: string }>("/api/settings/webhook/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url })
   });
 
 export const getHealth = () => json<Health>("/api/health");

@@ -41,9 +41,9 @@ export function queueState() {
   return queue.snapshot();
 }
 
-async function gql(query, variables, attempt = 0) {
+async function gql(query, variables, attempt = 0, token = config.anilist.token) {
   const headers = { "Content-Type": "application/json", Accept: "application/json" };
-  if (config.anilist.token) headers.Authorization = `Bearer ${config.anilist.token}`;
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   let body;
   try {
@@ -61,13 +61,13 @@ async function gql(query, variables, attempt = 0) {
     // so background work waits the pause out and a click is told how long rather than left hanging.
     if (err.status === 429) {
       queue.throttled(readLimits(err.headers).retryAfter);
-      if (attempt < 2) return gql(query, variables, attempt + 1);
+      if (attempt < 2) return gql(query, variables, attempt + 1, token);
       throw err;
     }
     // A server error is AniList's own problem, not a limit, so it gets a short backoff of its own.
     if (err.status >= 500 && err.status < 600 && attempt < 2) {
       await sleep(attempt === 0 ? 1500 : 4000);
-      return gql(query, variables, attempt + 1);
+      return gql(query, variables, attempt + 1, token);
     }
     throw err;
   }
@@ -76,6 +76,17 @@ async function gql(query, variables, attempt = 0) {
     throw new Error(`AniList: ${body.errors.map(e => e.message).join("; ")}`);
   }
   return body.data;
+}
+
+/** Whose account a token belongs to, for testing one that is not saved yet. */
+export async function accountFor(token) {
+  try {
+    const data = await gql("query { Viewer { id name } }", undefined, 0, token);
+    if (data?.Viewer?.name) return data.Viewer.name;
+  } catch (err) {
+    if (err.status !== 400 && err.status !== 401) throw err;
+  }
+  throw new Error("AniList rejected that token. They last a year, so it may have expired");
 }
 
 // Same transport, but requires the token. Used for list reads and writes.

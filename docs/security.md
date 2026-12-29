@@ -155,8 +155,42 @@ Details worth knowing:
 This is a lock on the front door, not a hardened perimeter. It stops the household and anything
 sweeping your LAN from browsing your library; it is not a reason to put the port on the internet.
 
+## Reaching it from outside
+
+Do not forward port 7997 on your router. That is plain HTTP, so your Jellyfin password and session cookie
+cross the internet readable, and everyone who scans the port finds the app. A domain name pointing at your
+home does not change that. Pick one of these instead, and remove the port forward.
+
+**A private network (simplest).** Install [Tailscale](https://tailscale.com) or WireGuard on the server and on
+your phone or laptop, then open `http://<server's Tailscale address>:7997`. Nothing is exposed and no domain
+is needed. Best when only you, or a few people you can set up, use it.
+
+**An HTTPS reverse proxy.** Use this when it needs a normal address in any browser. Caddy gets the
+certificate by itself:
+
+```
+hikari.example.com {
+    reverse_proxy hikari:7997
+}
+```
+
+Then:
+
+1. Forward only ports 80 and 443, to the proxy.
+2. Turn on **Require a Jellyfin login** before the domain goes live.
+3. Set `TRUST_PROXY=true`, so login limits count real visitors and the session cookie is marked `Secure`.
+4. Stop publishing Hikari's port, so the proxy is the only way in: remove `ports:` when both share a Docker
+   network, or use `127.0.0.1:7997:7997` when the proxy runs on the machine itself. With `TRUST_PROXY` on,
+   anyone who can still reach the port directly can fake their address.
+
+A tunnel such as Cloudflare Tunnel does the same job without opening any port. The rest of the list still
+applies.
+
+Jellyfin's webhook does not need any of this. When both run at home, give the plugin [the internal
+address](jellyfin-anilist.md#4-pick-the-address).
+
 ## Where your AniList token comes from
 
-If you already run the Ani-Sync Jellyfin plugin, it holds an AniList token you can reuse, so no
-separate OAuth app is needed. AniList issues a single scope, so that token can write as well as
+You create one yourself: see [Get an AniList token](jellyfin-anilist.md#2-get-an-anilist-token). If you
+already run the Ani-Sync Jellyfin plugin, the token it holds works too. AniList issues a single scope, so that token can write as well as
 read, which is why `ANILIST_ALLOW_WRITES` defaults to `false`.

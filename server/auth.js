@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { config, enabled } from "./config.js";
 import { request } from "./http.js";
+import { writeState } from "./storage.js";
 import { forgive, hit, lockedFor, penalise } from "./ratelimit.js";
 
 // Login against Jellyfin, so Hikari has no accounts of its own to manage or leak. Jellyfin
@@ -18,14 +18,8 @@ const COOKIE = "hikari_session";
 
 let state = { secret: null, generation: 1 };
 
-function persist() {
-  const dir = dirname(FILE);
-  if (dir && dir !== "." && !existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const temp = `${FILE}.tmp`;
-  // 0600: this key is the difference between a cookie and a forged cookie.
-  writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600 });
-  renameSync(temp, FILE);
-}
+// Written 0600: this key is the difference between a cookie and a forged cookie.
+const persist = () => writeState(FILE, state);
 
 export function load() {
   try {

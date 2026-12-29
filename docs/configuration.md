@@ -22,14 +22,15 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 | `FAKE_GUARD` | no | `false` turns off the fake release guard, which removes and blocklists queued torrents that hold no video, only executables or a bare archive, and lets Sonarr or Radarr search again. Default on |
 | `FAKE_GUARD_INTERVAL_MINUTES` | no | How often the guard checks the queues. Default `10` |
 | `WATCH_LANGUAGES` | no | Subtitle or audio languages that make a file watchable, as ISO 639-2 codes Sonarr reports (`eng`, `rum`, `jpn`). Files with none of them are listed in Anime health. Default `eng` |
-| `ANILIST_TOKEN` | no | AniList token. Discovery works without one; this adds your list status and progress, and the **Continue the story** and **Ready to start** rows |
+| `ANILIST_TOKEN` | no | AniList token ([how to get one](jellyfin-anilist.md#2-get-an-anilist-token)). Discovery works without one; this adds your list status and progress, and the **Continue the story** and **Ready to start** rows |
 | `AI_PROVIDERS` | no | Which free AI providers settle AniDB matches the title rules score as a tie: `auto` (default: every provider with a key, Groq first, OpenRouter if Groq can't answer), `groq`, `openrouter`, or `openrouter,groq`. Only titles, dates and episode counts are sent, and only for ties |
 | `GROQ_API_KEY` | no | Free key from console.groq.com. Fast, with generous free limits |
 | `GROQ_MODEL` | no | Empty (default) uses the strongest model the key lists that is answering. A model id puts that one first; the others still stand in when it is rate limited or retired |
 | `OPENROUTER_API_KEY` | no | Free key from openrouter.ai/keys. Only its free (`:free`) models are used. 50 free requests a day unless the account ever bought 10 credits; when that runs out OpenRouter rests until it resets |
 | `OPENROUTER_MODEL` | no | Same as `GROQ_MODEL`, for OpenRouter. Settings → AI assistant has a picker and **Refresh models** for both |
 | `ANILIST_ALLOW_WRITES` | no | Default `false`. Set `true` to let Hikari change your AniList status and progress |
-| `ANILIST_SCROBBLE` | no | Default `false`. With writes allowed, moves your list forward as Jellyfin finishes episodes. Needs the webhook below |
+| `JELLYFIN_WEBHOOK_URL` | no | The webhook address Settings shows for Jellyfin. Blank shows the address your browser is on |
+| `ANILIST_SCROBBLE` | no | Default `false`. With writes allowed, moves your list forward as Jellyfin finishes episodes. Needs [the webhook](jellyfin-anilist.md) |
 | `AUTO_LINK` | no | Default `false`. Links files Shoko hashed but AniDB never matched, on a timer |
 | `AUTO_LINK_INTERVAL_MINUTES` | no | Default 60, minimum 5 |
 | `AUTO_LINK_GRACE_HOURS` | no | Default 6. How long a new file is left for AniDB first |
@@ -55,32 +56,9 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 
 ## Updating AniList as you watch
 
-With **Update my list as I watch in Jellyfin** on (and writing allowed), Jellyfin tells Hikari when an
-episode finishes and Hikari sets the AniList progress to match. Setup, once:
-
-1. In Jellyfin, install the **Webhook** plugin and add a **Generic Destination**.
-2. Webhook URL: the address the AniList section of Settings shows, `http://hikari:7997/api/hooks/jellyfin`.
-   If you have an API token, add a request header on the destination: `X-Hikari-Token: <token>`.
-3. Tick **Playback Stop** and **User Data Saved**, and **Episodes** under item types.
-4. Either enable **Send All Properties**, or paste the template Settings shows into the template box, and
-   add a request header `Content-Type: application/json`.
-
-What it will and will not do:
-
-- Only a **finished** episode counts: playback that ran to the end, or one marked played in Jellyfin.
-  Stopping halfway, or starting one, changes nothing.
-- Only for the Jellyfin user Hikari reads progress for. A household member's viewing is ignored.
-- Only a series Shokofin has tagged with an **AniList** or **AniDB** id is written. A series that
-  matches by TvDB id or title alone can hold several AniList seasons, so it is refused with a reason
-  rather than guessed at, exactly as the mark-played button refuses it.
-- Progress is the episode's **position** in the series, capped at AniList's episode count, and it
-  only ever moves **forward**. A rewatch, a duplicate webhook, or Jellyfin firing twice for the same
-  episode cannot pull the list back.
-- The entry becomes `CURRENT`, or `COMPLETED` when the last episode is reached; a `REPEATING` entry
-  stays repeating.
-
-Every call is answered with a 200 and a `reason` when nothing was written, so the plugin's log tells
-you why. Nothing is ever downloaded or requested by this route.
+Jellyfin can tell Hikari when you finish an episode, and Hikari moves your AniList list to match. It has
+its own guide, from getting an AniList token to checking that it works:
+[Jellyfin and AniList](jellyfin-anilist.md).
 
 ## Performance
 

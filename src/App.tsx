@@ -175,6 +175,7 @@ export function App() {
             // Defaults to true so that signing out, which clears the session for a moment, does not
             // flash the "Jellyfin is not configured" warning on the way to the form.
             configured={session()?.configured ?? true}
+            locked={session()?.locked ?? false}
             onSignedIn={async () => {
               const state = await loadSession();
               if (!state.signedIn) return false;

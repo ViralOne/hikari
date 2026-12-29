@@ -30,13 +30,15 @@
 | `POST /api/auth/logout` | Clears the cookie. `?everywhere=1` invalidates every session and needs a valid session or the token, else `401` |
 | `GET /api/settings` | Every setting, its source, and whether a secret is set. Never returns a secret |
 | `POST /api/settings` | Saves settings. An empty value clears the override |
-| `POST /api/settings/test` | Probes one service, with unsaved values if you pass them |
+| `POST /api/settings/test` | Probes one service: `{ service, url, key, user }`, with unsaved values if you pass them. `key` is the password for `qbit` and the access token for `anilist` |
+| `GET /api/settings/webhook` | Whether the Jellyfin webhook can work: `problems` still to fix, `lastCall` and `lastRefused` since start |
+| `POST /api/settings/webhook/test` | `{ url }`. Calls the address and reports whether it leads back to this Hikari. The API token is not sent |
 | `POST /api/settings/token` | Generates the shared secret and returns it once. `409` if the login is off and no token is set |
 | `DELETE /api/settings/token` | Removes it, handing the field back to `HIKARI_TOKEN`. Same `409` |
 | `GET /api/autolink` | Automatic linking status and last run |
 | `POST /api/autolink` | Runs a sweep. Dry run unless `{"confirm":true}` |
 | `POST /api/hooks/sonarr` | Sonarr Connect webhook target |
-| `POST /api/hooks/jellyfin` | Jellyfin Webhook plugin target. A finished episode becomes AniList progress when `anilist.scrobble` and writes are on; otherwise answers `{ ok, ignored, reason }`. See [Configuration](configuration.md#updating-anilist-as-you-watch) |
+| `POST /api/hooks/jellyfin` | Jellyfin Webhook plugin target. A finished episode becomes AniList progress when `anilist.scrobble` and writes are on; otherwise answers `{ ok, ignored, reason }`. See [Jellyfin and AniList](jellyfin-anilist.md) |
 | `GET /api/activity` | Sonarr queue, torrents, recent requests, and per-section errors |
 | `GET /api/homepage` | Flat counters for a dashboard widget |
 
