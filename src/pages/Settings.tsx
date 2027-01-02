@@ -12,76 +12,7 @@ import {
 import { AiModelPicker, AiProviderChoice } from "../components/AiModels";
 import { Icon } from "../components/Icon";
 import { WebhookStatus } from "../components/WebhookStatus";
-
-// Groups in the order a first run wants them: the one required service, then the ones that add
-// the most, then the switches.
-const GROUPS: Array<{
-  id: string;
-  title: string;
-  blurb: string;
-  testable?: boolean;
-  required?: boolean;
-  /** Which key in the health/enabled map says this one is live. */
-  enabledKey?: string;
-}> = [
-  {
-    id: "jellyseerr",
-    title: "Jellyseerr",
-    blurb: "The only service Hikari needs. It resolves titles and creates requests.",
-    testable: true,
-    required: true,
-    enabledKey: "jellyseerr"
-  },
-  {
-    id: "sonarr",
-    title: "Sonarr",
-    blurb: "Library badges, episode counts and the download queue.",
-    testable: true,
-    enabledKey: "sonarr"
-  },
-  {
-    id: "jellyfin",
-    title: "Jellyfin",
-    blurb: "Watch progress and what to play next.",
-    testable: true,
-    enabledKey: "jellyfin"
-  },
-  {
-    id: "shoko",
-    title: "Shoko",
-    blurb: "True episode counts from AniDB, and which episodes are missing.",
-    testable: true,
-    enabledKey: "shoko"
-  },
-  { id: "radarr", title: "Radarr", blurb: "Library badges for films.", testable: true, enabledKey: "radarr" },
-  { id: "qbit", title: "qBittorrent", blurb: "The torrent activity view.", testable: true, enabledKey: "qbit" },
-  {
-    id: "anilist",
-    title: "AniList",
-    blurb: "Optional. Adds your own list status and progress.",
-    testable: true,
-    enabledKey: "anilistList"
-  },
-  {
-    id: "auth",
-    title: "Login",
-    blurb: "Require a Jellyfin username and password before Hikari will show anything."
-  },
-  {
-    id: "token",
-    title: "API token",
-    blurb:
-      "One secret for the callers that cannot hold a session cookie: the Homepage widget, the Sonarr webhook, and your own scripts."
-  },
-  { id: "autolink", title: "Automatic linking", blurb: "Keeps Shoko's episode links in step with Sonarr." },
-  {
-    id: "ai",
-    title: "AI assistant",
-    blurb:
-      "Optional, free. When titles and dates score two AniDB series the same for a new season, a free model picks one or none. Only titles, dates and episode counts are sent, and only then."
-  },
-  { id: "general", title: "General", blurb: "" }
-];
+import { onPage, SETTINGS_TABS, settingsPath, type SettingsPage, type SettingsTab } from "../settingsPages";
 
 type Draft = Record<string, string | number | boolean>;
 
@@ -123,7 +54,16 @@ const fetchSettings = (_token: number) => getSettings();
 const settled = (state: TestResult | "running" | undefined): TestResult | null =>
   state && state !== "running" ? state : null;
 
-export function Settings(props: { welcome: boolean; token: number; onSaved: () => void; onExit: () => void }) {
+type Checks = Record<string, { ok: boolean; configured: boolean }>;
+
+export function Settings(props: {
+  /** First run: every page in one list, since there is nothing else to look at yet. */
+  welcome: boolean;
+  at: { tab: SettingsTab; page: SettingsPage };
+  checks: Checks;
+  token: number;
+  onSaved: () => void;
+}) {
   const [tick, setTick] = createSignal(0);
   const data = createMemo(() => fetchSettings(props.token + tick()));
 
@@ -210,8 +150,13 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
       .then(result => result.ok, () => false)
       .then(ok => setReachable(prev => ({ ...prev, [url]: ok })));
   onSettled(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirty()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
     checkAddress(`${location.origin}${WEBHOOK_PATH}`);
     getWebhookStatus().then(status => checkAddress(status.dockerUrl), () => {});
+    return () => window.removeEventListener("beforeunload", warn);
   });
 
   const testHook = async (url: string) => {
@@ -225,11 +170,11 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
     setHookTick(value => value + 1);
   };
 
-  const fieldsFor = (group: string) => data().fields.filter(field => field.group === group);
+  const fieldsFor = (page: SettingsPage) => data().fields.filter(field => onPage(page, field));
 
   // A managed field has its own control, so it must not also appear as an input the save button
   // would try to send. The server refuses it, which would only ever read as a bug here.
-  const editableFieldsFor = (group: string) => fieldsFor(group).filter(field => !field.managed && field.key !== WEBHOOK_KEY);
+  const editableFieldsFor = (page: SettingsPage) => fieldsFor(page).filter(field => !field.managed && field.key !== WEBHOOK_KEY);
 
   const tokenField = createMemo(() => data().fields.find(field => field.key === "token") ?? null);
 
@@ -297,6 +242,345 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
     }
   };
 
+  const section = (group: SettingsPage) => (
+    <section class="setup-group">
+      <div class="setup-group-head">
+        <h2 class="setup-group-title">
+          {group.title}
+          <Show when={group.required}>
+            <span class="badge pending">required</span>
+          </Show>
+          <Show when={group.enabledKey && data().enabled[group.enabledKey]}>
+            <span class="badge owned">connected</span>
+          </Show>
+        </h2>
+        <Show when={group.testable}>
+          <button class="btn tiny ghost" disabled={tests()[group.group] === "running"} onClick={() => test(group.group)}>
+            {tests()[group.group] === "running" ? "Testing…" : "Test connection"}
+          </button>
+        </Show>
+      </div>
+
+      <Show when={group.blurb}>
+        <p class="setup-blurb">{group.blurb}</p>
+      </Show>
+
+      <Show when={settled(tests()[group.group])}>
+        {result => (
+          <div class={["notice", result().ok ? "ok" : "bad"]} role="status" aria-live="polite">
+            {result().ok
+              ? `Reachable: ${result().detail}`
+              : `Could not connect: ${result().error}`}
+          </div>
+        )}
+      </Show>
+
+      <Show when={group.group === "token" && tokenField()}>
+        {field => (
+          <div class="token-panel">
+            <div class="token-state">
+              <Show
+                when={field().set}
+                fallback={<span class="token-status">No token yet</span>}
+              >
+                <span class="token-status">
+                  <span class="badge owned">active</span>
+                  <code>{field().preview}</code>
+                </span>
+                <span class="setup-source">
+                  {field().source === "env"
+                    ? `from ${field().env}`
+                    : "generated here"}
+                </span>
+              </Show>
+            </div>
+
+            <Show when={!loginOn()}>
+              <div class="notice" role="status">
+                {loginPending()
+                  ? "Save the login setting first. A token can only be generated once Hikari knows who you are."
+                  : "Turn the login on first, on the Login page. Without a login, anyone who can reach this port could generate one, so Hikari will not offer it."}
+              </div>
+            </Show>
+
+            <Show when={field().source === "env" && loginOn()}>
+              <p class="setup-hint">
+                {field().env} is set, so generating one here will override it until you remove it
+                again.
+              </p>
+            </Show>
+
+            <Show when={tokenNote()}>
+              {note => (
+                <div class={["notice", note().ok ? "ok" : "bad"]} role="status" aria-live="polite">
+                  {note().message}
+                </div>
+              )}
+            </Show>
+
+            <Show when={revealed()}>
+              {value => {
+                let input: HTMLInputElement | undefined;
+                return (
+                  <div class="token-reveal">
+                    <p class="token-warn">
+                      Copy this now. Hikari never shows it again — later visits see only the
+                      last four characters, so if you lose it you will have to generate a new
+                      one.
+                    </p>
+                    <div class="token-value">
+                      <input
+                        ref={input}
+                        class="field"
+                        readonly
+                        value={value()}
+                        spellcheck={false}
+                        onFocus={event => event.currentTarget.select()}
+                      />
+                      <button class="btn tiny" onClick={() => copy(value(), input)}>
+                        {copied() ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <p class="setup-hint">
+                      Send it as <code>X-Hikari-Token</code> or{" "}
+                      <code>Authorization: Bearer …</code>. For Homepage, put it under{" "}
+                      <code>headers</code> on the widget.
+                    </p>
+                  </div>
+                );
+              }}
+            </Show>
+
+            <div class="token-actions">
+              <button
+                class="btn primary tiny"
+                disabled={tokenBusy() || !loginOn()}
+                onClick={generate}
+              >
+                <Show when={field().set} fallback={<>Generate token</>}>
+                  <Icon name="refresh" size={14} />
+                  Regenerate
+                </Show>
+              </button>
+              <Show when={field().source === "settings"}>
+                <button class="btn ghost tiny" disabled={tokenBusy() || !loginOn()} onClick={remove}>
+                  Remove
+                </button>
+              </Show>
+            </div>
+
+            <Show when={field().set}>
+              <p class="setup-hint">
+                Regenerating takes effect at once, so anything still sending the old token stops
+                working until you update it.
+              </p>
+            </Show>
+          </div>
+        )}
+      </Show>
+
+      {/* Keyed by field name, not identity. Every save refetches and JSON gives back
+          brand new objects, so the default identity keying tore down and rebuilt the
+          whole form, losing focus and anything half-typed in a field you had not
+          touched. A custom key hands the callback an accessor. */}
+      <For each={editableFieldsFor(group)} keyed={field => field.key}>
+        {field => (
+          <div class={["setup-field", { switch: field().type === "boolean" }]}>
+            <label class="setup-label" for={`set-${field().key}`}>
+              <span>{field().label}</span>
+              <Show when={field().source === "env"}>
+                <span class="setup-source" title={`Currently coming from ${field().env}`}>
+                  from {field().env}
+                </span>
+              </Show>
+              <Show when={field().hint}>
+                <span class="setup-hint">{field().hint}</span>
+              </Show>
+            </label>
+
+            <Show
+              when={field().key !== "groq.model" && field().key !== "openrouter.model" && field().key !== "ai.providers"}
+              fallback={
+                field().key === "ai.providers" ? (
+                  <AiProviderChoice
+                    id={`set-${field().key}`}
+                    value={String(current(field()))}
+                    onChange={value => edit(field().key, value)}
+                  />
+                ) : (
+                  <AiModelPicker
+                    id={`set-${field().key}`}
+                    provider={field().key === "groq.model" ? "groq" : "openrouter"}
+                    value={String(current(field()))}
+                    draftKey={String(draft()[field().key.replace(".model", ".apiKey")] ?? "")}
+                    keySaved={Boolean(data().fields.find(item => item.key === field().key.replace(".model", ".apiKey"))?.set)}
+                    onChange={value => edit(field().key, value)}
+                  />
+                )
+              }
+            >
+            <Show
+              when={field().type !== "boolean"}
+              fallback={
+                <input
+                  id={`set-${field().key}`}
+                  type="checkbox"
+                  checked={Boolean(current(field()))}
+                  onChange={event => edit(field().key, event.currentTarget.checked)}
+                />
+              }
+            >
+              <input
+                id={`set-${field().key}`}
+                class="field"
+                type={
+                  field().type === "secret" ? "password" : field().type === "number" ? "number" : "text"
+                }
+                min={field().min ?? undefined}
+                max={field().max ?? undefined}
+                autocomplete="off"
+                spellcheck={false}
+                placeholder={
+                  field().type === "secret"
+                    ? (field().preview ?? "not set")
+                    : (field().placeholder ?? "")
+                }
+                value={String(current(field()))}
+                onInput={event => edit(field().key, event.currentTarget.value)}
+              />
+            </Show>
+            </Show>
+          </div>
+        )}
+      </For>
+
+      {/* The webhook Jellyfin needs for scrobbling. Shown whenever the AniList group is, so the
+          address and template are one copy away even before the toggle is on. */}
+      <Show when={group.id === "sync"}>
+        <div class="token-panel">
+          <h4 class="setup-subtitle">Jellyfin webhook</h4>
+          <p class="setup-hint">
+            With "Update my list as I watch" on, install Jellyfin's <strong>Webhook</strong> plugin, add a{" "}
+            <strong>Generic Destination</strong> pointed here, tick <em>Playback Stop</em> and{" "}
+            <em>User Data Saved</em>, tick <em>Episodes</em>, enable <em>Send All Properties</em> or paste the template below, and
+            add the request header <code>Content-Type: application/json</code>.{" "}
+            <a href={ANILIST_GUIDE} target="_blank" rel="noreferrer">
+              Step by step guide
+            </a>
+          </p>
+          {(() => {
+            let urlInput: HTMLInputElement | undefined;
+            let templateInput: HTMLTextAreaElement | undefined;
+            const defaultUrl = `${location.origin}${WEBHOOK_PATH}`;
+            const saved = () => String(data().fields.find(field => field.key === WEBHOOK_KEY)?.value ?? "");
+            // An emptied box stays empty while you type; copying it gives the default.
+            const shown = () => String(draft()[WEBHOOK_KEY] ?? (saved() || defaultUrl));
+            const dockerUrl = () => hookStatus()?.dockerUrl ?? "";
+            const choice = () => (shown() === defaultUrl ? "browser" : shown() === dockerUrl() ? "docker" : "other");
+            const setAddress = (value: string) => {
+              setHookTest(null);
+              // Going back to what is stored is not a change to save.
+              if (value === (saved() || defaultUrl)) {
+                setDraft(prev => {
+                  const { [WEBHOOK_KEY]: _dropped, ...rest } = prev;
+                  return rest;
+                });
+              } else edit(WEBHOOK_KEY, value);
+            };
+            const pickAddress = (value: string) => {
+              setAddress(value === "docker" ? dockerUrl() : value === "browser" ? defaultUrl : "");
+              if (value === "other") urlInput?.focus();
+            };
+            const verdict = (url: string, good: string) => {
+              const ok = reachable()[url];
+              return ok === undefined ? "" : ok ? ` (${good})` : " (no answer)";
+            };
+            return (
+              <>
+                <label class="setup-label" for="webhook-from">
+                  Where Jellyfin reaches Hikari
+                </label>
+                <select id="webhook-from" class="field" value={choice()} onChange={event => pickAddress(event.currentTarget.value)}>
+                  <Show when={dockerUrl()}>
+                    <option value="docker">Same Docker network{verdict(dockerUrl(), "works, recommended")}</option>
+                  </Show>
+                  <option value="browser">The address in my browser{verdict(defaultUrl, "works")}</option>
+                  <option value="other">Other: type an IP or domain</option>
+                </select>
+                <div class="token-value">
+                  <input
+                    ref={urlInput}
+                    class="field"
+                    value={shown()}
+                    placeholder="http://192.168.1.10:7997"
+                    autocomplete="off"
+                    spellcheck={false}
+                    onInput={event => setAddress(event.currentTarget.value)}
+                    onBlur={event => {
+                      const full = withWebhookPath(event.currentTarget.value);
+                      if (full !== shown()) setAddress(full);
+                    }}
+                    aria-label="Webhook address"
+                  />
+                  <button class="btn tiny" disabled={!shown().trim()} onClick={() => copy(withWebhookPath(shown()), urlInput)}>
+                    Copy
+                  </button>
+                  <button
+                    class="btn tiny"
+                    disabled={hookTest() === "running" || !shown().trim()}
+                    onClick={() => testHook(withWebhookPath(shown()))}
+                  >
+                    {hookTest() === "running" ? "Testing…" : "Test webhook"}
+                  </button>
+                </div>
+                <Show when={settled(hookTest() ?? undefined)}>
+                  {result => (
+                    <div class={["notice", result().ok ? "ok" : "bad"]} role="status" aria-live="polite">
+                      {result().ok
+                        ? "This address leads to Hikari. To check Jellyfin's side, mark any episode as played there, then test again: the last call it made shows below."
+                        : `That did not work from Hikari: ${result().error}. If Jellyfin runs on another network it may still get through.`}
+                    </div>
+                  )}
+                </Show>
+                <Show when={hookStatus()}>{status => <WebhookStatus status={status()} />}</Show>
+                <p class="setup-hint">
+                  Use the Docker one when Jellyfin is on the same Docker network as Hikari, and change{" "}
+                  <code>hikari</code> if your container has another name. This only changes what is shown
+                  here: paste the address into the plugin too.
+                </p>
+                <Show when={tokenField()?.set}>
+                  <p class="setup-hint">
+                    An API token is set, so add a request header on the destination:{" "}
+                    <code>X-Hikari-Token</code> with the token from <a href="/settings/access/token">Access, API token</a>.
+                  </p>
+                </Show>
+                <div class="token-value">
+                  <textarea
+                    ref={templateInput}
+                    class="field template"
+                    readonly
+                    rows={6}
+                    spellcheck={false}
+                    value={WEBHOOK_TEMPLATE}
+                    onFocus={event => event.currentTarget.select()}
+                    aria-label="Webhook template"
+                  />
+                  <button class="btn tiny" onClick={() => copy(WEBHOOK_TEMPLATE, templateInput as unknown as HTMLInputElement)}>
+                    Copy
+                  </button>
+                </div>
+                <p class="setup-hint">
+                  Only episodes of a series Shokofin has tagged with an AniList or AniDB id are written, only
+                  for the Jellyfin user Hikari reads progress for, and progress only ever moves forward.
+                </p>
+              </>
+            );
+          })()}
+        </div>
+      </Show>
+    </section>
+  );
+
   return (
     <Loading fallback={<div class="section"><div class="skeleton" style={{ height: "420px" }} /></div>}>
       <div class={["setup", { welcome: props.welcome }]}>
@@ -312,16 +596,36 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
         </Show>
 
         <Show when={!props.welcome}>
-          <div class="section-head setup-head">
-            <h2 class="section-title">Settings</h2>
-            <span class="section-note">
-              Saved to {data().path ?? "the settings file"} · values from the environment are used when a
-              field is blank
-            </span>
-            <button class="btn ghost tiny" onClick={() => props.onExit()}>
-              Back
-            </button>
-          </div>
+          <h1 class="setup-title">Settings</h1>
+          <nav class="tabs" aria-label="Settings">
+            <For each={SETTINGS_TABS}>
+              {tab => (
+                <a href={settingsPath(tab, tab.pages[0])} aria-current={tab.id === props.at.tab.id ? "true" : undefined}>
+                  {tab.title}
+                </a>
+              )}
+            </For>
+          </nav>
+          <nav class="setup-pills" aria-label={props.at.tab.title}>
+            <For each={props.at.tab.pages}>
+              {page => (
+                <a href={settingsPath(props.at.tab, page)} aria-current={page.id === props.at.page.id ? "page" : undefined}>
+                  <Show when={page.enabledKey && data().enabled[page.enabledKey] ? page.enabledKey : null}>
+                    {key => {
+                      const failing = () => props.checks[key()]?.ok === false;
+                      return (
+                        <>
+                          <i class={["dot", failing() ? "bad" : "ok"]} aria-hidden="true" />
+                          <span class="visually-hidden">{failing() ? "Not answering: " : "Connected: "}</span>
+                        </>
+                      );
+                    }}
+                  </Show>
+                  {page.title}
+                </a>
+              )}
+            </For>
+          </nav>
         </Show>
 
         {/* Said before anyone fills the form in, not after they press save and lose nothing but time. */}
@@ -354,368 +658,29 @@ export function Settings(props: { welcome: boolean; token: number; onSaved: () =
           )}
         </Show>
 
-        <For each={GROUPS}>
-          {group => (
-            <Show when={fieldsFor(group.id).length > 0}>
-              <section class="setup-group">
-                <div class="setup-group-head">
-                  <h3 class="setup-group-title">
-                    {group.title}
-                    <Show when={group.required}>
-                      <span class="badge pending">required</span>
-                    </Show>
-                    <Show when={group.enabledKey && data().enabled[group.enabledKey]}>
-                      <span class="badge owned">connected</span>
-                    </Show>
-                  </h3>
-                  <Show when={group.testable}>
-                    <button class="btn tiny ghost" disabled={tests()[group.id] === "running"} onClick={() => test(group.id)}>
-                      {tests()[group.id] === "running" ? "Testing…" : "Test connection"}
-                    </button>
-                  </Show>
-                </div>
-
-                <Show when={group.blurb}>
-                  <p class="setup-blurb">{group.blurb}</p>
-                </Show>
-
-                <Show when={settled(tests()[group.id])}>
-                  {result => (
-                    <div class={["notice", result().ok ? "ok" : "bad"]} role="status" aria-live="polite">
-                      {result().ok
-                        ? `Reachable: ${result().detail}`
-                        : `Could not connect: ${result().error}`}
-                    </div>
-                  )}
-                </Show>
-
-                <Show when={group.id === "token" && tokenField()}>
-                  {field => (
-                    <div class="token-panel">
-                      <div class="token-state">
-                        <Show
-                          when={field().set}
-                          fallback={<span class="token-status">No token yet</span>}
-                        >
-                          <span class="token-status">
-                            <span class="badge owned">active</span>
-                            <code>{field().preview}</code>
-                          </span>
-                          <span class="setup-source">
-                            {field().source === "env"
-                              ? `from ${field().env}`
-                              : "generated here"}
-                          </span>
-                        </Show>
-                      </div>
-
-                      <Show when={!loginOn()}>
-                        <div class="notice" role="status">
-                          {loginPending()
-                            ? "Save the login setting first. A token can only be generated once Hikari knows who you are."
-                            : "Turn the login on above and save, then a token can be generated here. Without a login, anyone who can reach this port could generate one, so Hikari will not offer it."}
-                        </div>
-                      </Show>
-
-                      <Show when={field().source === "env" && loginOn()}>
-                        <p class="setup-hint">
-                          {field().env} is set, so generating one here will override it until you remove it
-                          again.
-                        </p>
-                      </Show>
-
-                      <Show when={tokenNote()}>
-                        {note => (
-                          <div class={["notice", note().ok ? "ok" : "bad"]} role="status" aria-live="polite">
-                            {note().message}
-                          </div>
-                        )}
-                      </Show>
-
-                      <Show when={revealed()}>
-                        {value => {
-                          let input: HTMLInputElement | undefined;
-                          return (
-                            <div class="token-reveal">
-                              <p class="token-warn">
-                                Copy this now. Hikari never shows it again — later visits see only the
-                                last four characters, so if you lose it you will have to generate a new
-                                one.
-                              </p>
-                              <div class="token-value">
-                                <input
-                                  ref={input}
-                                  class="field"
-                                  readonly
-                                  value={value()}
-                                  spellcheck={false}
-                                  onFocus={event => event.currentTarget.select()}
-                                />
-                                <button class="btn tiny" onClick={() => copy(value(), input)}>
-                                  {copied() ? "Copied" : "Copy"}
-                                </button>
-                              </div>
-                              <p class="setup-hint">
-                                Send it as <code>X-Hikari-Token</code> or{" "}
-                                <code>Authorization: Bearer …</code>. For Homepage, put it under{" "}
-                                <code>headers</code> on the widget.
-                              </p>
-                            </div>
-                          );
-                        }}
-                      </Show>
-
-                      <div class="token-actions">
-                        <button
-                          class="btn primary tiny"
-                          disabled={tokenBusy() || !loginOn()}
-                          onClick={generate}
-                        >
-                          <Show when={field().set} fallback={<>Generate token</>}>
-                            <Icon name="refresh" size={14} />
-                            Regenerate
-                          </Show>
-                        </button>
-                        <Show when={field().source === "settings"}>
-                          <button class="btn ghost tiny" disabled={tokenBusy() || !loginOn()} onClick={remove}>
-                            Remove
-                          </button>
-                        </Show>
-                      </div>
-
-                      <Show when={field().set}>
-                        <p class="setup-hint">
-                          Regenerating takes effect at once, so anything still sending the old token stops
-                          working until you update it.
-                        </p>
-                      </Show>
-                    </div>
-                  )}
-                </Show>
-
-                {/* Keyed by field name, not identity. Every save refetches and JSON gives back
-                    brand new objects, so the default identity keying tore down and rebuilt the
-                    whole form, losing focus and anything half-typed in a field you had not
-                    touched. A custom key hands the callback an accessor. */}
-                <For each={editableFieldsFor(group.id)} keyed={field => field.key}>
-                  {field => (
-                    <div class={["setup-field", { switch: field().type === "boolean" }]}>
-                      <label class="setup-label" for={`set-${field().key}`}>
-                        <span>{field().label}</span>
-                        <Show when={field().source === "env"}>
-                          <span class="setup-source" title={`Currently coming from ${field().env}`}>
-                            from {field().env}
-                          </span>
-                        </Show>
-                        <Show when={field().hint}>
-                          <span class="setup-hint">{field().hint}</span>
-                        </Show>
-                      </label>
-
-                      <Show
-                        when={field().key !== "groq.model" && field().key !== "openrouter.model" && field().key !== "ai.providers"}
-                        fallback={
-                          field().key === "ai.providers" ? (
-                            <AiProviderChoice
-                              id={`set-${field().key}`}
-                              value={String(current(field()))}
-                              onChange={value => edit(field().key, value)}
-                            />
-                          ) : (
-                            <AiModelPicker
-                              id={`set-${field().key}`}
-                              provider={field().key === "groq.model" ? "groq" : "openrouter"}
-                              value={String(current(field()))}
-                              draftKey={String(draft()[field().key.replace(".model", ".apiKey")] ?? "")}
-                              keySaved={Boolean(data().fields.find(item => item.key === field().key.replace(".model", ".apiKey"))?.set)}
-                              onChange={value => edit(field().key, value)}
-                            />
-                          )
-                        }
-                      >
-                      <Show
-                        when={field().type !== "boolean"}
-                        fallback={
-                          <input
-                            id={`set-${field().key}`}
-                            type="checkbox"
-                            checked={Boolean(current(field()))}
-                            onChange={event => edit(field().key, event.currentTarget.checked)}
-                          />
-                        }
-                      >
-                        <input
-                          id={`set-${field().key}`}
-                          class="field"
-                          type={
-                            field().type === "secret" ? "password" : field().type === "number" ? "number" : "text"
-                          }
-                          min={field().min ?? undefined}
-                          max={field().max ?? undefined}
-                          autocomplete="off"
-                          spellcheck={false}
-                          placeholder={
-                            field().type === "secret"
-                              ? (field().preview ?? "not set")
-                              : (field().placeholder ?? "")
-                          }
-                          value={String(current(field()))}
-                          onInput={event => edit(field().key, event.currentTarget.value)}
-                        />
-                      </Show>
-                      </Show>
-                    </div>
-                  )}
-                </For>
-
-                {/* The webhook Jellyfin needs for scrobbling. Shown whenever the AniList group is, so the
-                    address and template are one copy away even before the toggle is on. */}
-                <Show when={group.id === "anilist"}>
-                  <div class="token-panel">
-                    <div class="box-title">Jellyfin webhook</div>
-                    <p class="setup-hint">
-                      With "Update my list as I watch" on, install Jellyfin's <strong>Webhook</strong> plugin, add a{" "}
-                      <strong>Generic Destination</strong> pointed here, tick <em>Playback Stop</em> and{" "}
-                      <em>User Data Saved</em>, tick <em>Episodes</em>, enable <em>Send All Properties</em> or paste the template below, and
-                      add the request header <code>Content-Type: application/json</code>.{" "}
-                      <a href={ANILIST_GUIDE} target="_blank" rel="noreferrer">
-                        Step by step guide
-                      </a>
-                    </p>
-                    {(() => {
-                      let urlInput: HTMLInputElement | undefined;
-                      let templateInput: HTMLTextAreaElement | undefined;
-                      const defaultUrl = `${location.origin}${WEBHOOK_PATH}`;
-                      const saved = () => String(data().fields.find(field => field.key === WEBHOOK_KEY)?.value ?? "");
-                      // An emptied box stays empty while you type; copying it gives the default.
-                      const shown = () => String(draft()[WEBHOOK_KEY] ?? (saved() || defaultUrl));
-                      const dockerUrl = () => hookStatus()?.dockerUrl ?? "";
-                      const choice = () => (shown() === defaultUrl ? "browser" : shown() === dockerUrl() ? "docker" : "other");
-                      const setAddress = (value: string) => {
-                        setHookTest(null);
-                        // Going back to what is stored is not a change to save.
-                        if (value === (saved() || defaultUrl)) {
-                          setDraft(prev => {
-                            const { [WEBHOOK_KEY]: _dropped, ...rest } = prev;
-                            return rest;
-                          });
-                        } else edit(WEBHOOK_KEY, value);
-                      };
-                      const pickAddress = (value: string) => {
-                        setAddress(value === "docker" ? dockerUrl() : value === "browser" ? defaultUrl : "");
-                        if (value === "other") urlInput?.focus();
-                      };
-                      const verdict = (url: string, good: string) => {
-                        const ok = reachable()[url];
-                        return ok === undefined ? "" : ok ? ` (${good})` : " (no answer)";
-                      };
-                      return (
-                        <>
-                          <label class="setup-label" for="webhook-from">
-                            Where Jellyfin reaches Hikari
-                          </label>
-                          <select id="webhook-from" class="field" value={choice()} onChange={event => pickAddress(event.currentTarget.value)}>
-                            <Show when={dockerUrl()}>
-                              <option value="docker">Same Docker network{verdict(dockerUrl(), "works, recommended")}</option>
-                            </Show>
-                            <option value="browser">The address in my browser{verdict(defaultUrl, "works")}</option>
-                            <option value="other">Other: type an IP or domain</option>
-                          </select>
-                          <div class="token-value">
-                            <input
-                              ref={urlInput}
-                              class="field"
-                              value={shown()}
-                              placeholder="http://192.168.1.10:7997"
-                              autocomplete="off"
-                              spellcheck={false}
-                              onInput={event => setAddress(event.currentTarget.value)}
-                              onBlur={event => {
-                                const full = withWebhookPath(event.currentTarget.value);
-                                if (full !== shown()) setAddress(full);
-                              }}
-                              aria-label="Webhook address"
-                            />
-                            <button class="btn tiny" disabled={!shown().trim()} onClick={() => copy(withWebhookPath(shown()), urlInput)}>
-                              Copy
-                            </button>
-                            <button
-                              class="btn tiny"
-                              disabled={hookTest() === "running" || !shown().trim()}
-                              onClick={() => testHook(withWebhookPath(shown()))}
-                            >
-                              {hookTest() === "running" ? "Testing…" : "Test webhook"}
-                            </button>
-                          </div>
-                          <Show when={settled(hookTest() ?? undefined)}>
-                            {result => (
-                              <div class={["notice", result().ok ? "ok" : "bad"]} role="status" aria-live="polite">
-                                {result().ok
-                                  ? "This address leads to Hikari. To check Jellyfin's side, mark any episode as played there, then test again: the last call it made shows below."
-                                  : `That did not work from Hikari: ${result().error}. If Jellyfin runs on another network it may still get through.`}
-                              </div>
-                            )}
-                          </Show>
-                          <Show when={hookStatus()}>{status => <WebhookStatus status={status()} />}</Show>
-                          <p class="setup-hint">
-                            Use the Docker one when Jellyfin is on the same Docker network as Hikari, and change{" "}
-                            <code>hikari</code> if your container has another name. This only changes what is shown
-                            here: paste the address into the plugin too.
-                          </p>
-                          <Show when={tokenField()?.set}>
-                            <p class="setup-hint">
-                              An API token is set, so add a request header on the destination:{" "}
-                              <code>X-Hikari-Token</code> with the token from below.
-                            </p>
-                          </Show>
-                          <div class="token-value">
-                            <textarea
-                              ref={templateInput}
-                              class="field template"
-                              readonly
-                              rows={6}
-                              spellcheck={false}
-                              value={WEBHOOK_TEMPLATE}
-                              onFocus={event => event.currentTarget.select()}
-                              aria-label="Webhook template"
-                            />
-                            <button class="btn tiny" onClick={() => copy(WEBHOOK_TEMPLATE, templateInput as unknown as HTMLInputElement)}>
-                              Copy
-                            </button>
-                          </div>
-                          <p class="setup-hint">
-                            Only episodes of a series Shokofin has tagged with an AniList or AniDB id are written, only
-                            for the Jellyfin user Hikari reads progress for, and progress only ever moves forward.
-                          </p>
-                        </>
-                      );
-                    })()}
-                  </div>
-                </Show>
-              </section>
-            </Show>
-          )}
+        <For each={props.welcome ? SETTINGS_TABS.flatMap(tab => tab.pages) : [props.at.page]}>
+          {page => <Show when={fieldsFor(page).length > 0}>{section(page)}</Show>}
         </For>
 
-        <div class="setup-actions">
-          <button class="btn primary" disabled={busy() || !dirty()} onClick={save}>
-            {busy() ? "Saving…" : dirty() ? "Save settings" : "Nothing to save"}
-          </button>
-          <Show when={dirty()}>
-            <button class="btn ghost" disabled={busy()} onClick={() => setDraft({})}>
-              Discard changes
+        {/* Changes are kept while you move between pages, and the bar follows them. */}
+        <Show when={props.welcome || dirty()}>
+          <div class={["setup-actions", { floating: !props.welcome }]}>
+            <Show when={!props.welcome}>
+              <span>Unsaved changes</span>
+            </Show>
+            <Show when={dirty()}>
+              <button class="btn ghost" disabled={busy()} onClick={() => setDraft({})}>
+                Discard
+              </button>
+            </Show>
+            <button class="btn primary" disabled={busy() || !dirty()} onClick={save}>
+              {busy() ? "Saving…" : dirty() ? "Save changes" : "Nothing to save"}
             </button>
-          </Show>
-          <Show when={data().configured}>
-            <button class="btn ghost" onClick={() => props.onExit()}>
-              <Icon name="compass" size={15} />
-              Start browsing
-            </button>
-          </Show>
-        </div>
+          </div>
+        </Show>
 
         <p class="setup-foot">
-          A secret is never sent back to the browser, so a field shows the last four characters of what
+          Saved to {data().path ?? "the settings file"}. A secret is never sent back to the browser, so a field shows the last four characters of what
           is stored. Leave one blank to keep it. Clearing a field hands it back to the environment
           variable, if you have one set.
         </p>

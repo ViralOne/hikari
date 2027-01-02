@@ -20,6 +20,8 @@ check("a banner", images.allowed("media/anime/banner/154587-ivXNJ23SM1xB.jpg"));
 check("no climbing out of the folder", !images.allowed("media/anime/cover/large/../../../user/x.jpg") && !images.allowed("media/anime/cover/large/%2e%2e/x.jpg"));
 check("nothing that is not an anime image", !images.allowed("media/user/avatar/large/1.png") && !images.allowed("media/anime/cover/large/x.svg") && !images.allowed("media/anime/cover/large/x.html"));
 check("an AniList URL becomes a local path", images.localPath("https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1-a.jpg") === "/img/anilist/media/anime/cover/large/bx1-a.jpg");
+check("a TMDB poster", images.allowed("tmdb/w154/xHVy0gnLNpkNAdtd3DHsUVYYEDN.jpg"));
+check("no other TMDB path", ["tmdb/original/a.jpg", "tmdb/w154/../a.jpg", "tmdb/w154/a.svg", "tmdb/w154/a/b.jpg", "w154/a.jpg"].every(path => !images.allowed(path)));
 check("any other URL is left alone", images.localPath("https://evil.example/media/anime/cover/large/bx1-a.jpg") === "https://evil.example/media/anime/cover/large/bx1-a.jpg");
 
 console.log("fetching and keeping");
@@ -36,6 +38,9 @@ const first = await images.get(path);
 check("the first view asks AniList, on its one host", requests.length === 1 && requests[0] === `https://s4.anilist.co/file/anilistcdn/${path}`);
 check("and answers with the image", first?.type === "image/jpeg" && first.body.equals(jpeg));
 requests = [];
+await images.get("tmdb/w154/abc.jpg");
+check("a poster comes from TMDB's one host", requests.join() === "https://image.tmdb.org/t/p/w154/abc.jpg");
+requests = [];
 const [a, b] = await Promise.all([images.get("media/anime/cover/small/bx2-b.jpg"), images.get("media/anime/cover/small/bx2-b.jpg")]);
 check("two views at once fetch it once", requests.length === 1 && a && b);
 requests = [];
@@ -45,7 +50,7 @@ check("a missing image is null, not an error", (await images.get("media/anime/co
 let refused = false;
 try { await images.get("media/anime/cover/large/notimage.jpg"); } catch { refused = true; }
 check("something that is not an image is refused", refused);
-check("and not kept", readdirSync(dir).length === 2);
+check("and not kept", readdirSync(dir).length === 3);
 
 requests = [];
 const warmed = await images.prewarm([

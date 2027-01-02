@@ -9,8 +9,10 @@
 //   - every response says it never changes (AniList puts a hash in each file name), so the browser
 //     keeps it, and a CDN in front of Hikari such as Cloudflare keeps it at the edge near you.
 //
-// Only AniList's anime covers and banners can be fetched, by an exact path pattern on one fixed
-// host, so this cannot be used to fetch anything else. The images are public, which is why this
+// The Requests view's posters come the same way from TMDB, in one size.
+//
+// Only AniList's anime covers and banners and TMDB's posters can be fetched, by exact path patterns
+// on those two fixed hosts, so this cannot be used to fetch anything else. The images are public, which is why this
 // route sits outside the login: a CDN can only cache what it may hand to everyone.
 
 import { createHash } from "node:crypto";
@@ -20,6 +22,8 @@ import { dirname, join } from "node:path";
 const ORIGIN = "https://s4.anilist.co/file/anilistcdn/";
 // cover/large is AniList's "extraLarge" (460px), cover/medium "large" (230px), cover/small "medium" (100px).
 const PATH = /^media\/anime\/(?:cover\/(?:large|medium|small)|banner)\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/;
+const TMDB_ORIGIN = "https://image.tmdb.org/t/p/";
+const TMDB_PATH = /^tmdb\/w154\/[A-Za-z0-9]+\.(?:jpg|png)$/;
 const MAX_BYTES = 8 * 1024 * 1024;
 const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
 
@@ -41,14 +45,14 @@ export function configure({ directory, limitMb } = {}) {
 }
 
 export function allowed(path) {
-  return typeof path === "string" && PATH.test(path);
+  return typeof path === "string" && (PATH.test(path) || TMDB_PATH.test(path));
 }
 
 // The path Hikari serves an AniList image at, or the URL unchanged when it is not one of AniList's.
 export function localPath(url) {
   if (typeof url !== "string" || !url.startsWith(ORIGIN)) return url;
   const rest = url.slice(ORIGIN.length);
-  return allowed(rest) ? `/img/anilist/${rest}` : url;
+  return PATH.test(rest) ? `/img/anilist/${rest}` : url;
 }
 
 const fileFor = path => {
@@ -57,7 +61,9 @@ const fileFor = path => {
 };
 const typeFor = path => TYPES[path.split(".").pop().toLowerCase()] || "application/octet-stream";
 
-// { body, type } for an allowed path, from disk or AniList; null when AniList has no such image.
+const sourceOf = path => (path.startsWith("tmdb/") ? TMDB_ORIGIN + path.slice(5) : ORIGIN + path);
+
+// { body, type } for an allowed path, from disk or its host; null when there is no such image.
 export async function get(path) {
   if (!allowed(path)) return null;
   if (dir) {
@@ -80,10 +86,10 @@ async function fetchAndStore(path) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(ORIGIN + path, { signal: controller.signal, redirect: "error" });
+    const response = await fetch(sourceOf(path), { signal: controller.signal, redirect: "error" });
     if (response.status === 404) return null;
     const type = response.headers.get("content-type") || "";
-    if (!response.ok || !type.startsWith("image/")) throw new Error(`AniList answered ${response.status}`);
+    if (!response.ok || !type.startsWith("image/")) throw new Error(`the image host answered ${response.status}`);
     const body = Buffer.from(await response.arrayBuffer());
     if (body.length === 0 || body.length > MAX_BYTES) throw new Error("unexpected image size");
     stats.fetched += 1;

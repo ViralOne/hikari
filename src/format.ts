@@ -1,3 +1,5 @@
+import type { SeerRequest } from "./api";
+
 const FORMAT_LABEL: Record<string, string> = {
   TV: "TV",
   TV_SHORT: "Short",
@@ -136,3 +138,43 @@ const QUEUE_STATES: Record<string, StateLabel> = {
 
 export const queueState = (state: string | null): StateLabel =>
   (state && QUEUE_STATES[state]) || { label: state ?? "—", tone: "idle", hint: "" };
+
+/** A date as "2 Jan", with the year once it is not this one. */
+export function shortDate(value: string, now = new Date()) {
+  const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric"
+  });
+}
+
+/** Where a request has got to, in words. */
+export function requestState(request: Pick<SeerRequest, "state" | "files" | "episodes" | "releasedOn" | "mediaType">): StateLabel {
+  switch (request.state) {
+    case "failed":
+      return { label: "Failed", tone: "bad", hint: "Jellyseerr could not hand this to Sonarr or Radarr. Open it there to retry." };
+    case "approval":
+      return { label: "Waiting for approval", tone: "warn", hint: "Someone has to approve this in Jellyseerr first." };
+    case "declined":
+      return { label: "Declined", tone: "idle", hint: "Turned down in Jellyseerr." };
+    case "ready":
+      return { label: "Ready to watch", tone: "ok", hint: "Everything requested has been downloaded." };
+    case "removed":
+      return { label: "Deleted", tone: "idle", hint: "It was downloaded once, and the files are gone since." };
+    case "partial":
+      return {
+        label: request.episodes ? `${request.files} of ${request.episodes} episodes` : "Some episodes ready",
+        tone: "busy",
+        hint: "The rest has not aired or has not been found yet."
+      };
+    case "unreleased":
+      return {
+        label: request.releasedOn ? `${request.mediaType === "movie" ? "Out" : "Starts"} ${shortDate(request.releasedOn)}` : "No release date yet",
+        tone: "idle",
+        hint: "It downloads on its own once it is out."
+      };
+    case "searching":
+      return { label: "Looking for a download", tone: "busy", hint: "It is out, but Sonarr or Radarr has not got a good copy yet." };
+  }
+}

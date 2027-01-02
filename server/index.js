@@ -39,6 +39,7 @@ import * as webhook from "./webhook.js";
 import * as auth from "./auth.js";
 import { withinADay } from "./dates.js";
 import { request } from "./http.js";
+import { describe, mapLimit } from "./requests.js";
 import { hit as rateHit } from "./ratelimit.js";
 import { upstreamStats } from "./metrics.js";
 
@@ -573,6 +574,9 @@ async function composeAnime(id) {
   // AniList's own count, not Shoko's: what comes back is compared against AniList progress.
   const episodes = watch ? await jellyfin.episodeProgress(watch.ids, anime.episodes).catch(() => null) : null;
 
+  // A match on the whole series can hold other seasons, so its items are not this entry's episodes.
+  const trusted = episodes && !watch.season ? { ...episodes, items: null } : episodes;
+
   return {
     inspection,
     body: {
@@ -584,8 +588,8 @@ async function composeAnime(id) {
       request,
       routing,
       franchise,
-      watch: watch ? { ...watch, episodes } : null,
-      links: seerr.links(anime, request)
+      watch: watch ? { ...watch, episodes: trusted } : null,
+      links: { ...seerr.links(anime, request), jellyfin: await jellyfin.itemLink() }
     }
   };
 }
@@ -1460,10 +1464,9 @@ app.get("/api/activity", async c => {
 
   // The Sonarr lookups only label torrents, so they run alongside rather than after, and a failure
   // in them leaves the torrents unlabelled instead of failing the page.
-  const [queueSection, torrentSection, requestSection, animeHashes, seriesList, tagMap] = await Promise.all([
+  const [queueSection, torrentSection, animeHashes, seriesList, tagMap] = await Promise.all([
     section(enabled.sonarr, () => sonarr.queue()),
     section(enabled.qbit, () => qbit.torrents()),
-    section(enabled.jellyseerr, () => seerr.requests(25)),
     enabled.sonarr ? sonarr.animeDownloads().catch(() => new Map()) : new Map(),
     enabled.sonarr ? sonarr.series().catch(() => []) : [],
     enabled.sonarr ? sonarr.tags().catch(() => new Map()) : new Map()
@@ -1482,13 +1485,11 @@ app.get("/api/activity", async c => {
         : null
     };
   });
-  const requests = requestSection.data;
 
   return c.json({
     errors: {
       queue: queueSection.error,
-      torrents: torrentSection.error,
-      requests: requestSection.error
+      torrents: torrentSection.error
     },
     queue,
     // One page of the scoped list plus totals over all of it (see activity.js).
@@ -1503,18 +1504,48 @@ app.get("/api/activity", async c => {
         torrentPage: { page: paged.page, pageSize: paged.pageSize, pages: paged.pages, total: paged.stats.total },
         torrentStats: paged.stats
       };
-    })(),
-    requests: requests.map(r => ({
-      id: r.id,
-      status: r.status,
-      mediaType: r.type,
-      tmdbId: r.media?.tmdbId ?? null,
-      mediaStatus: seerr.STATUS[r.media?.status] || "unknown",
-      seasons: (r.seasons || []).map(s => s.seasonNumber),
-      requestedBy: r.requestedBy?.displayName || null,
-      createdAt: r.createdAt
-    }))
+    })()
   });
+});
+
+// Everything asked for lately, whoever asked and wherever they did it. One call to Jellyseerr plus a
+// title lookup for each, kept for half a day.
+app.get("/api/requests", async c => {
+  if (!enabled.jellyseerr) return c.json({ items: [], total: 0, error: null, configured: false });
+
+  const reach = (isEnabled, fn) => (isEnabled ? fn().catch(() => undefined) : Promise.resolve(undefined));
+  const [page, seriesList, movieList] = await Promise.all([
+    seerr.requestPage(100).catch(err => ({ error: err.message })),
+    reach(enabled.sonarr, () => sonarr.series()),
+    reach(enabled.radarr, () => radarr.movies())
+  ]);
+  if (page.error) return c.json({ items: [], total: 0, error: page.error, configured: true });
+
+  const seriesByTvdb = seriesList && new Map(seriesList.map(item => [item.tvdbId, item]));
+  const seriesByTmdb = seriesList && new Map(seriesList.filter(item => item.tmdbId).map(item => [item.tmdbId, item]));
+  const moviesByTmdb = movieList && new Map(movieList.map(item => [item.tmdbId, item]));
+  const today = new Date().toISOString().slice(0, 10);
+
+  const items = await mapLimit(page.results, 6, async request => {
+    const { tmdbId = null, tvdbId = null } = request.media ?? {};
+    const isTv = request.type === "tv";
+    const detail = tmdbId ? await seerr.titleCard(request.type, tmdbId).catch(() => null) : null;
+    const series = isTv ? seriesByTvdb && (seriesByTvdb.get(tvdbId) ?? seriesByTmdb.get(tmdbId) ?? null) : undefined;
+    const movie = isTv ? undefined : moviesByTmdb && (moviesByTmdb.get(tmdbId) ?? null);
+    const seasons = request.seasons || [];
+    const match = mapping.reverse(request.type, tmdbId, seasons.length === 1 ? seasons[0].seasonNumber : null);
+    return describe(request, {
+      series,
+      movie,
+      detail,
+      today,
+      anilistId: match.anilistId,
+      isAnime: match.known || detail?.anime === true || series?.seriesType === "anime",
+      browserUrl: config.jellyseerr.browserUrl
+    });
+  });
+
+  return c.json({ items, total: page.total, error: null, configured: true });
 });
 
 // What the cleanup tools miss, for anime only. Read-only; the two routes after it act on it.
@@ -1899,10 +1930,10 @@ function snapshotBody(now, airing, queue, downloading, requests) {
 
 // AniList's covers and banners from Hikari's own address, kept on disk and marked as never changing,
 // so the browser and a CDN in front of Hikari (Cloudflare) keep them. Outside /api and outside the
-// login on purpose: these are public AniList images, and a CDN can only cache what it may give to
-// everyone. images.allowed() admits AniList anime cover and banner paths on one fixed host only.
-app.get("/img/anilist/*", async c => {
-  const path = c.req.path.slice("/img/anilist/".length);
+// login on purpose: these are public AniList and TMDB images, and a CDN can only cache what it may
+// give to everyone. images.allowed() admits exact path patterns on those two fixed hosts only.
+app.on("GET", ["/img/anilist/*", "/img/tmdb/*"], async c => {
+  const path = c.req.path.replace(/^\/img\/(?:anilist\/)?/, "");
   if (!images.allowed(path)) return c.text("not found", 404);
   const check = rateHit(`img:${clientAddress(c)}`, { max: Math.max(config.rateLimit * 4, 600), windowMs: 60 * 1000 });
   if (!check.allowed) {
@@ -1920,7 +1951,7 @@ app.get("/img/anilist/*", async c => {
     return c.body(image.body);
   } catch {
     c.header("Cache-Control", "no-store");
-    return c.text("AniList did not answer", 502);
+    return c.text("the image host did not answer", 502);
   }
 });
 
@@ -2034,7 +2065,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 }
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, info => {
-  console.log(`[hikari] api on http://0.0.0.0:${info.port}${hasBuild ? " (serving dist/)" : " (dev: run vite separately)"}`);
+  console.log(`[hikari] api on http://${info.address}:${info.port}${hasBuild ? " (serving dist/)" : " (dev: run vite separately)"}`);
   for (const [name, on] of Object.entries(enabled)) {
     console.log(`[hikari]   ${on ? "on " : "off"} ${name}`);
   }

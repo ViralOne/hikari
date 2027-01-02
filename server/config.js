@@ -16,7 +16,9 @@ const num = (raw, fallback, min, max) => {
 
 export const config = {
   port: Number(process.env.PORT || 7997),
-  host: (process.env.HOST || "0.0.0.0").trim(),
+  // Loopback unless asked for more. The Docker image sets 0.0.0.0, where publishing the port is
+  // what decides who can reach it.
+  host: (process.env.HOST || "127.0.0.1").trim(),
   token: (process.env.HIKARI_TOKEN || "").trim(),
   jellyseerr: {
     url: trim(process.env.JELLYSEERR_URL),
@@ -43,6 +45,9 @@ export const config = {
   jellyfin: {
     url: trim(process.env.JELLYFIN_URL),
     key: (process.env.JELLYFIN_API_KEY || "").trim(),
+    // Where play links send the browser, for the same reason as jellyseerr.publicUrl.
+    publicUrl: trim(process.env.JELLYFIN_PUBLIC_URL),
+    browserUrl: "",
     userId: (process.env.JELLYFIN_USER_ID || "").trim(),
     // Which library to scan. Left empty it is detected: the Shokofin VFS library if there is
     // one, else a library named "anime". Set it to skip the guess.
@@ -145,6 +150,7 @@ export function recompute() {
   enabled.anilistList = Boolean(config.anilist.token);
 
   config.jellyseerr.browserUrl = config.jellyseerr.publicUrl || config.jellyseerr.url;
+  config.jellyfin.browserUrl = config.jellyfin.publicUrl || config.jellyfin.url;
   return enabled;
 }
 

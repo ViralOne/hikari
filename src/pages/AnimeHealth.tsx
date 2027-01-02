@@ -83,13 +83,13 @@ export function AnimeHealthSection(props: { token: number }) {
     run(label, async () => `${(await runShokoAction(action)).label} queued in Shoko.`);
 
   return (
-    <section class="section">
-      <div class="section-head">
+    <section class="section health-stack">
+      <div class="section-head" style={{ "margin-bottom": "0" }}>
         <h2 class="section-title">Anime health</h2>
         <span class="section-note">what the cleanup tools miss</span>
       </div>
       <Loading fallback={<div class="skeleton" style={{ height: "120px" }} />}>
-        <Show when={data().error}>{error => <div class="notice bad">Could not build the report: {error()}</div>}</Show>
+        <Show when={data().error}>{error => <div class="notice bad">{error()}</div>}</Show>
         <Show when={data().configured.sonarr && data().sonarrTags === 0}>
           <div class="dim" style={{ "font-size": "12px" }}>
             Sonarr has no tags set up, so items are grouped by series without tags. Add tags in Sonarr (Settings → Tags,

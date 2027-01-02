@@ -13,6 +13,7 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 | `SONARR_API_KEY` | no | Sonarr API key |
 | `JELLYFIN_URL` | no | Base URL of Jellyfin |
 | `JELLYFIN_API_KEY` | no | Jellyfin API key |
+| `JELLYFIN_PUBLIC_URL` | no | Where play buttons send your browser, if that differs from the URL the server uses |
 | `JELLYFIN_USER_ID` | no | Whose watch progress to show. Defaults to the first administrator |
 | `JELLYFIN_LIBRARY_ID` | no | Which library the "scan anime library" action targets. Detected automatically if unset |
 | `QBIT_URL` | no | Base URL of the qBittorrent Web UI |
@@ -21,13 +22,13 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 | `ANIME_ROOT` | no | Library path used to recognise a torrent as anime. Default `/data/anime` |
 | `FAKE_GUARD` | no | `false` turns off the fake release guard, which removes and blocklists queued torrents that hold no video, only executables or a bare archive, and lets Sonarr or Radarr search again. Default on |
 | `FAKE_GUARD_INTERVAL_MINUTES` | no | How often the guard checks the queues. Default `10` |
-| `WATCH_LANGUAGES` | no | Subtitle or audio languages that make a file watchable, as ISO 639-2 codes Sonarr reports (`eng`, `rum`, `jpn`). Files with none of them are listed in Anime health. Default `eng` |
+| `WATCH_LANGUAGES` | no | Subtitle or audio languages that make a file watchable, as ISO 639-2 codes Sonarr reports (`eng`, `rum`, `jpn`). Files with none of them are listed in Activity → Health. Default `eng` |
 | `ANILIST_TOKEN` | no | AniList token ([how to get one](jellyfin-anilist.md#2-get-an-anilist-token)). Discovery works without one; this adds your list status and progress, and the **Continue the story** and **Ready to start** rows |
 | `AI_PROVIDERS` | no | Which free AI providers settle AniDB matches the title rules score as a tie: `auto` (default: every provider with a key, Groq first, OpenRouter if Groq can't answer), `groq`, `openrouter`, or `openrouter,groq`. Only titles, dates and episode counts are sent, and only for ties |
 | `GROQ_API_KEY` | no | Free key from console.groq.com. Fast, with generous free limits |
 | `GROQ_MODEL` | no | Empty (default) uses the strongest model the key lists that is answering. A model id puts that one first; the others still stand in when it is rate limited or retired |
 | `OPENROUTER_API_KEY` | no | Free key from openrouter.ai/keys. Only its free (`:free`) models are used. 50 free requests a day unless the account ever bought 10 credits; when that runs out OpenRouter rests until it resets |
-| `OPENROUTER_MODEL` | no | Same as `GROQ_MODEL`, for OpenRouter. Settings → AI assistant has a picker and **Refresh models** for both |
+| `OPENROUTER_MODEL` | no | Same as `GROQ_MODEL`, for OpenRouter. Settings → Automation → AI assistant has a picker and **Refresh models** for both |
 | `ANILIST_ALLOW_WRITES` | no | Default `false`. Set `true` to let Hikari change your AniList status and progress |
 | `JELLYFIN_WEBHOOK_URL` | no | The webhook address Settings shows for Jellyfin. Blank shows the address your browser is on |
 | `ANILIST_SCROBBLE` | no | Default `false`. With writes allowed, moves your list forward as Jellyfin finishes episodes. Needs [the webhook](jellyfin-anilist.md) |
@@ -51,7 +52,7 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 | `ANIME_MAPPING_URL` | no | Where to download that mapping from. Defaults to Fribb/anime-lists on GitHub; point it at a mirror to avoid the egress. Requests fall back to title matching if it cannot be fetched |
 | `CACHE_WARM` | no | Default on. Builds the Discover page on boot and, while the deck has been opened in the last 12 hours, refreshes the entries behind it shortly before they expire. Also prepares the detail panel of the first ten titles in every row in the background, at most every 25 minutes, so the first open of a card is fast. `0` to stay idle until asked |
 | `HIKARI_TOKEN` | no | Shared secret required on the routes that change things. Generate one under Settings instead, once the login is on. See [Security](security.md) |
-| `HOST` | no | Bind address. Default `0.0.0.0`; use `127.0.0.1` for local-only |
+| `HOST` | no | Bind address. Default `127.0.0.1`, this machine only. The Docker image sets `0.0.0.0`; set that yourself to reach a non-Docker install from other devices |
 | `PORT` | no | Default `7997` |
 
 ## Updating AniList as you watch

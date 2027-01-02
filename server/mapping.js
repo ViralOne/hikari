@@ -34,11 +34,24 @@ const SCHEMA = 1;
 
 // anilistId -> { mediaType, tmdbId, season }
 let index = new Map();
+// "tv:60001" -> [{ anilistId, season }], the same table read the other way.
+let byTmdb = new Map();
 let fetchedAt = 0;
 let refreshing = null;
 
 export function lookup(anilistId) {
   return index.get(Number(anilistId)) || null;
+}
+
+/**
+ * Which AniList entry a TMDB title is. `known` says it is in the table at all, so it is anime; the id
+ * is only given when it is certain, since several AniList entries often share one TMDB show.
+ */
+export function reverse(mediaType, tmdbId, season = null) {
+  const entries = byTmdb.get(`${mediaType}:${tmdbId}`) ?? [];
+  const exact = season === null ? [] : entries.filter(entry => entry.season === season);
+  const only = exact.length === 1 ? exact[0] : entries.length === 1 && (season === null || entries[0].season === null) ? entries[0] : null;
+  return { known: entries.length > 0, anilistId: only?.anilistId ?? null };
 }
 
 export function status() {
@@ -89,6 +102,11 @@ export function project(rows) {
 
 function adopt(entries, at) {
   index = new Map(entries);
+  byTmdb = new Map();
+  for (const [anilistId, { mediaType, tmdbId, season }] of index) {
+    const key = `${mediaType}:${tmdbId}`;
+    byTmdb.set(key, [...(byTmdb.get(key) ?? []), { anilistId, season }]);
+  }
   fetchedAt = at;
 }
 

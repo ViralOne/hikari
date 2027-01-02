@@ -15,7 +15,7 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "hikari-mapping-"));
 process.env.ANIME_MAPPING_FILE = join(dir, "mapping.json");
 
-const { project, load, lookup, status } = await import("../server/mapping.js");
+const { project, load, lookup, reverse, status } = await import("../server/mapping.js");
 const { trustworthy } = await import("../server/jellyseerr.js");
 
 let failures = 0;
@@ -82,6 +82,16 @@ const write = body => writeFileSync(process.env.ANIME_MAPPING_FILE, JSON.stringi
 
 write({ schema: 1, fetchedAt: Date.now(), entries: [...projected] });
 check("a good file loads", load().entries === 3 && lookup(191832)?.tmdbId === 123542);
+
+write({ schema: 1, fetchedAt: Date.now(), entries: [
+  [11, { mediaType: "tv", tmdbId: 7, season: 1 }], [12, { mediaType: "tv", tmdbId: 7, season: 2 }], [13, { mediaType: "tv", tmdbId: 7, season: 2 }],
+  [21, { mediaType: "movie", tmdbId: 7, season: null }]
+] });
+load();
+check("read backwards, a season names its entry", reverse("tv", 7, 1).anilistId === 11);
+check("two entries for one season name neither, but it is still anime", reverse("tv", 7, 2).anilistId === null && reverse("tv", 7, 2).known);
+check("a movie with the same number is its own title", reverse("movie", 7).anilistId === 21);
+check("an unknown title is not anime", reverse("tv", 8, 1).known === false);
 
 write({ schema: 99, fetchedAt: Date.now(), entries: [...projected] });
 check("a file from a future schema is dropped rather than guessed at", load().loaded === false, load().reason);

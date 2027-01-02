@@ -30,6 +30,14 @@ export const FIELDS = [
   { key: "jellyfin.url", env: "JELLYFIN_URL", type: "url", group: "jellyfin", label: "Base URL", placeholder: "http://192.168.1.10:8096" },
   { key: "jellyfin.key", env: "JELLYFIN_API_KEY", type: "secret", group: "jellyfin", label: "API key" },
   {
+    key: "jellyfin.publicUrl",
+    env: "JELLYFIN_PUBLIC_URL",
+    type: "url",
+    group: "jellyfin",
+    label: "Public URL",
+    hint: "Where play buttons open Jellyfin. Only needed if your browser uses a different address than Hikari does"
+  },
+  {
     key: "jellyfin.userId",
     env: "JELLYFIN_USER_ID",
     type: "text",

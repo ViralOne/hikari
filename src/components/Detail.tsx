@@ -1,125 +1,160 @@
-import { createMemo, Loading, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, Errored, Loading, onSettled, Show } from "solid-js";
+import { cover as coverSet } from "../img";
+import { closeAnime } from "../router";
 import { createDetailActions } from "./detail/actions";
 import { createDetailFetcher } from "./detail/cache";
-import { AniListBox } from "./detail/AniListBox";
-import { FranchiseStrip } from "./detail/FranchiseStrip";
-import { PanelHeader } from "./detail/PanelHeader";
+import { EpisodeGrid } from "./detail/EpisodeGrid";
+import { episodeTiles, ownsSeason, pickTile } from "./detail/episodes";
+import { LibraryBox } from "./detail/LibraryBox";
+import { ListBox } from "./detail/ListBox";
+import { MainAction } from "./detail/MainAction";
+import { MissingBox } from "./detail/MissingBox";
 import { PanelLinks } from "./detail/PanelLinks";
-import { ProgressBox } from "./detail/ProgressBox";
 import { RequestBox } from "./detail/RequestBox";
-import { ShokoBox } from "./detail/ShokoBox";
-import { SonarrBox } from "./detail/SonarrBox";
+import { SeasonSwitch } from "./detail/SeasonSwitch";
+import { WindowHeader } from "./detail/WindowHeader";
 import { Icon } from "./Icon";
-import { local } from "../img";
 
-export function Detail(props: {
-  id: number;
-  token: number;
-  onClose: () => void;
-  onRequested: () => void;
-  /** Opens another title in this same panel; used by the franchise strip. */
-  onOpen?: (id: number) => void;
-}) {
-  const { revision, fetchDetail } = createDetailFetcher();
-  const detail = createMemo(() => fetchDetail(props.id, props.token, revision()));
-
-  const actions = createDetailActions({
-    id: () => props.id,
-    onRequested: () => props.onRequested()
-  });
-
-  // Move focus into the panel on open, keep Tab inside it, and hand focus back to whatever
-  // opened it on close. Without this a keyboard user tabs into the page behind the panel.
-  let panelRef: HTMLElement | undefined;
-  const opener = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+/**
+ * The anime window. A native modal dialog, so the browser keeps focus inside it, makes the page
+ * behind it inert, and hands focus back when it closes.
+ */
+export function Detail(props: { id: number; episode: number | null; token: number; onRequested: () => void }) {
+  let dialog: HTMLDialogElement | undefined;
 
   onSettled(() => {
-    panelRef?.focus();
-    actions.loadPermissions();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || !panelRef) return;
-
-      const focusable = [
-        ...panelRef.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      ].filter(element => element.offsetParent !== null);
-
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-
-      if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      } else if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef)) {
-        event.preventDefault();
-        last.focus();
-      }
-    };
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      actions.dispose();
-      opener?.focus?.();
-    };
+    dialog?.showModal();
+    return () => dialog?.close();
   });
 
   return (
-    <>
-      <div class="panel-scrim" onClick={() => props.onClose()} />
-      <aside
-        class="panel"
-        ref={element => (panelRef = element)}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Anime details"
-        tabindex="-1"
-      >
-        <button class="panel-close" onClick={() => props.onClose()} aria-label="Close details">
-          <Icon name="close" size={17} />
-        </button>
+    <dialog
+      class="win"
+      ref={element => (dialog = element)}
+      aria-label="Anime details"
+      onCancel={event => {
+        // Closed by leaving the address, so the two cannot disagree.
+        event.preventDefault();
+        closeAnime();
+      }}
+      onClick={event => {
+        if (event.target === dialog) closeAnime();
+      }}
+    >
+      <button class="win-close" onClick={closeAnime} aria-label="Close">
+        <Icon name="close" size={18} />
+      </button>
+      {/* Focused first, so the window does not open with a ring around the close button. */}
+      <div class="win-body" tabindex="-1" autofocus>
+        <Errored
+          fallback={(error, reset) => (
+            <div class="win-error">
+              <h2>This title could not be loaded</h2>
+              <div class="notice bad">{String(error())}</div>
+              <button class="btn" onClick={reset}>
+                Try again
+              </button>
+            </div>
+          )}
+        >
+          <Loading fallback={<WindowSkeleton />} on={props.id}>
+            <WindowContent id={props.id} episode={props.episode} token={props.token} onRequested={props.onRequested} />
+          </Loading>
+        </Errored>
+      </div>
+    </dialog>
+  );
+}
 
-        <Loading fallback={<div class="skeleton" style={{ height: "210px" }} />} on={props.id}>
-          <Show when={detail()}>
-            {anime => (
-              <>
-                <div
-                  class="panel-hero"
-                  style={{ "background-image": `url(${local(anime().banner || anime().cover)})` }}
-                />
+function WindowContent(props: { id: number; episode: number | null; token: number; onRequested: () => void }) {
+  const { revision, fetchDetail } = createDetailFetcher();
+  const detail = createMemo(() => fetchDetail(props.id, props.token, revision()));
+  const actions = createDetailActions({ id: () => props.id, onRequested: () => props.onRequested() });
 
-                <div class="panel-body">
-                  <PanelHeader anime={anime()} />
+  const tiles = createMemo(() => episodeTiles(detail()));
+  const picked = createMemo(() => pickTile(tiles(), props.episode));
+  const isFilm = () => detail().format === "MOVIE";
+  // Open in full while there is something to decide, tucked away once the season is here.
+  const requestOpen = () => !ownsSeason(detail()) || Boolean(detail().cours?.narrowing) || Boolean(actions.requestedSelection());
 
-                  <Show when={anime().franchise}>
-                    {chain => (
-                      <FranchiseStrip chain={chain()} busy={actions.busy()} onOpen={props.onOpen} />
-                    )}
-                  </Show>
+  let scroller: HTMLDivElement | undefined;
+  onSettled(() => {
+    actions.loadPermissions();
+    return actions.dispose;
+  });
+  // Another season opens at its top, not wherever the last one was scrolled to.
+  createEffect(
+    () => props.id,
+    () => scroller?.scrollTo(0, 0)
+  );
 
-                  <Show when={actions.outcome()}>
-                    {outcome => (
-                      <div class={["notice", outcome().ok ? "ok" : "bad"]} role="status" aria-live="polite">
-                        {outcome().message}
-                      </div>
-                    )}
-                  </Show>
+  const request = () => <RequestBox anime={detail()} actions={actions} />;
 
-                  <ProgressBox anime={anime()} actions={actions} />
-                  <AniListBox anime={anime()} actions={actions} />
-                  <ShokoBox anime={anime()} actions={actions} />
-                  <SonarrBox anime={anime()} actions={actions} />
-                  <RequestBox anime={anime()} actions={actions} />
-                  <PanelLinks anime={anime()} actions={actions} />
-                </div>
-              </>
+  return (
+    <div class="win-grid" style={{ "--c": detail().accent ?? "var(--accent)" }} ref={element => (scroller = element)}>
+      <aside class="win-rail">
+        <Show when={detail().cover}>
+          {cover => {
+            const image = () => coverSet(cover(), "(max-width: 900px) 104px, 250px");
+            return <img src={image().src} srcset={image().srcset} sizes={image().sizes} alt="" />;
+          }}
+        </Show>
+        <MainAction anime={detail()} actions={actions} tile={picked()} />
+        <ListBox anime={detail()} actions={actions} />
+        <PanelLinks anime={detail()} actions={actions} />
+      </aside>
+
+      <div class="win-main">
+        <WindowHeader anime={detail()} />
+        <div class="win-content">
+          <Show when={actions.outcome()}>
+            {outcome => (
+              <div class={["notice", outcome().ok ? "ok" : "bad"]} role="status" aria-live="polite">
+                {outcome().message}
+              </div>
             )}
           </Show>
-        </Loading>
+
+          <MissingBox anime={detail()} actions={actions} />
+          <Show when={detail().franchise}>{chain => <SeasonSwitch chain={chain()} />}</Show>
+          <Show when={!isFilm()}>
+            <EpisodeGrid animeId={props.id} tiles={tiles()} picked={picked()?.number ?? null} />
+          </Show>
+
+          <Show when={requestOpen()}>
+            <section class="win-section" id="request" tabindex="-1">
+              {request()}
+            </section>
+          </Show>
+          <LibraryBox anime={detail()} actions={actions} />
+          <Show when={!requestOpen() && detail().request?.matched}>
+            <details class="lib-more">
+              <summary>Request other seasons</summary>
+              {request()}
+            </details>
+          </Show>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WindowSkeleton() {
+  return (
+    <div class="win-grid" aria-busy="true">
+      <aside class="win-rail">
+        <div class="skeleton win-skel-cover" />
+        <div class="skeleton" style={{ height: "46px" }} />
+        <div class="skeleton" style={{ height: "46px" }} />
       </aside>
-    </>
+      <div class="win-main">
+        <div class="skeleton" style={{ height: "230px", "border-radius": "0" }} />
+        <div class="win-content">
+          <div class="skeleton" style={{ height: "60px" }} />
+          <div class="skeleton" style={{ height: "130px" }} />
+          <div class="skeleton" style={{ height: "90px" }} />
+        </div>
+      </div>
+    </div>
   );
 }

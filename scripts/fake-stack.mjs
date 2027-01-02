@@ -23,8 +23,7 @@ const hikari = await startHikari({
   echo: true,
   env: {
     PORT: String(port),
-    // Reachable from outside the container or the machine, which is the point of a manual stack.
-    HOST: "0.0.0.0",
+    HOST: process.env.HOST || "127.0.0.1",
     NODE_ENV: "production"
   }
 });

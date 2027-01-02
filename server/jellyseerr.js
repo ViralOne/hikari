@@ -153,12 +153,37 @@ export function hasAnimeKeyword(detail) {
   return (detail?.keywords || []).some(keyword => keyword.id === ANIME_KEYWORD_ID);
 }
 
-export function requests(take = 30) {
+// What a request is called, its poster and its dates, for the Requests view. Kept far longer than the
+// detail above, because none of it says whether anything was requested. The spread in lifetimes keeps
+// a hundred of them from expiring in the same minute.
+export function titleCard(mediaType, tmdbId) {
+  const hours = 12 + (tmdbId % 12);
+  return cached(
+    `seerr:card:${mediaType}:${tmdbId}`,
+    hours * 60 * 60 * 1000,
+    async () => {
+      const detail = await api(`/${mediaType}/${tmdbId}`);
+      const { name, releasedOn, seasons } = projectDetail(detail);
+      return {
+        name,
+        releasedOn,
+        poster: detail.posterPath ?? null,
+        anime: hasAnimeKeyword(detail),
+        seasons: seasons.map(({ seasonNumber, airDate }) => ({ seasonNumber, airDate }))
+      };
+    },
+    { staleFor: 7 * 24 * 60 * 60 * 1000 }
+  );
+}
+
+export function requestPage(take = 30) {
   return cached(`seerr:requests:${take}`, 20 * 1000, async () => {
     const body = await api(`/request?take=${take}&skip=0&sort=added&filter=all`);
-    return body.results || [];
+    return { results: body.results || [], total: body.pageInfo?.results ?? 0 };
   });
 }
+
+export const requests = async take => (await requestPage(take)).results;
 
 // The mapping descends from AniDB's cross-reference lists, which file a film under its parent series
 // rather than giving it an entry of its own. For anything series-shaped that is exactly what is

@@ -1,14 +1,24 @@
-import { createMemo, createSignal, For, Loading, Repeat, Show } from "solid-js";
+import { createMemo, For, Loading, Repeat, Show } from "solid-js";
 import { getSchedule, type ScheduleEntry } from "../api";
 import { LibraryBadge } from "../components/Badges";
 import { clockTime, dateLabel, dayKey, dayLabel } from "../format";
 import { cover as coverSet } from "../img";
+import { animePath } from "../routes";
+import { navigate } from "../router";
 
 const fetchSchedule = (days: number, _token: number) => getSchedule(days);
 
-export function Schedule(props: { token: number; onOpen: (id: number) => void }) {
-  const [days, setDays] = createSignal(7);
-  const [onlyLibrary, setOnlyLibrary] = createSignal(false);
+export function Schedule(props: { token: number; search: string }) {
+  // Both live in the address, so a refresh keeps them.
+  const params = createMemo(() => new URLSearchParams(props.search));
+  const days = createMemo(() => ([3, 14].includes(Number(params().get("days"))) ? Number(params().get("days")) : 7));
+  const onlyLibrary = createMemo(() => params().get("library") === "1");
+  const show = (nextDays: number, library: boolean) => {
+    const next = new URLSearchParams();
+    if (nextDays !== 7) next.set("days", String(nextDays));
+    if (library) next.set("library", "1");
+    navigate(`/schedule${next.size ? `?${next}` : ""}`, { replace: true });
+  };
 
   const data = createMemo(() => fetchSchedule(days(), props.token));
 
@@ -31,7 +41,7 @@ export function Schedule(props: { token: number; onOpen: (id: number) => void })
         <select
           class="field"
           value={String(days())}
-          onChange={event => setDays(Number(event.currentTarget.value))}
+          onChange={event => show(Number(event.currentTarget.value), onlyLibrary())}
         >
           <option value="3">Next 3 days</option>
           <option value="7">Next 7 days</option>
@@ -39,7 +49,7 @@ export function Schedule(props: { token: number; onOpen: (id: number) => void })
         </select>
         <button
           class={["btn", onlyLibrary() ? "primary" : "ghost"]}
-          onClick={() => setOnlyLibrary(value => !value)}
+          onClick={() => show(days(), !onlyLibrary())}
         >
           Only my library
         </button>
@@ -97,7 +107,7 @@ export function Schedule(props: { token: number; onOpen: (id: number) => void })
                 <div class="ep-list">
                   <For each={group.entries}>
                     {entry => (
-                      <button class="ep" onClick={() => props.onOpen(entry.media.id)}>
+                      <a class="ep" href={animePath(entry.media.id)}>
                         <Show when={entry.media.cover}>
                           {cover => {
                             const image = coverSet(cover(), "40px");
@@ -110,7 +120,7 @@ export function Schedule(props: { token: number; onOpen: (id: number) => void })
                         </div>
                         <LibraryBadge library={entry.media.library} />
                         <span class="ep-time">{clockTime(entry.airingAt)}</span>
-                      </button>
+                      </a>
                     )}
                   </For>
                 </div>

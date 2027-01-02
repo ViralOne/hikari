@@ -1,50 +1,68 @@
-import { createMemo, createSignal, Errored, For, Loading, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Errored, flush, For, Match, onSettled, Show, Switch } from "solid-js";
 import { getAuth, getHealth, getSettings, logout, onSessionLost } from "./api";
 import { Detail } from "./components/Detail";
 import { Icon } from "./components/Icon";
+import { focusSearch } from "./components/SearchBar";
 import { latency, percent } from "./format";
 import { Activity } from "./pages/Activity";
 import { Discover } from "./pages/Discover";
 import { Schedule } from "./pages/Schedule";
-import { Search } from "./pages/Search";
 import { Login } from "./pages/Login";
 import { Settings } from "./pages/Settings";
+import { navigate, onLinkClick, pageUrl, route } from "./router";
+import { parseRoute } from "./routes";
+import { findSettingsPage } from "./settingsPages";
 
-// "settings" is reachable from the gear rather than the tab bar: four tabs is the most a phone
-// can show without crowding, and settings is not somewhere you go every day.
-type View = "discover" | "schedule" | "search" | "activity" | "settings";
-
-const VIEWS: Array<{ id: View; label: string; icon: string }> = [
+const SECTIONS = [
   { id: "discover", label: "Discover", icon: "compass" },
   { id: "schedule", label: "Schedule", icon: "calendar" },
-  { id: "search", label: "Search", icon: "search" },
   { id: "activity", label: "Activity", icon: "pulse" }
 ];
 
-// The sidebar and the mobile tab bar are separate elements because on a phone the brand belongs
-// at the top and the tabs belong at the bottom, which no amount of CSS reordering achieves from
-// one DOM position. Only one is ever displayed, so `display: none` keeps the other out of the
-// accessibility tree entirely and there is no duplicate navigation to tab through.
-function NavButtons(props: { view: View; onSelect: (view: View) => void; itemClass: string }) {
+function NavLink(props: { item: (typeof SECTIONS)[number]; view: string; class: string }) {
   return (
-    <For each={VIEWS}>
-      {item => (
-        <button
-          class={[props.itemClass, { active: props.view === item.id }]}
-          onClick={() => props.onSelect(item.id)}
-          aria-current={props.view === item.id ? "page" : undefined}
-        >
-          <Icon name={item.icon} />
-          <span>{item.label}</span>
-        </button>
-      )}
-    </For>
+    <a
+      class={[props.class, { active: props.view === props.item.id }]}
+      href={`/${props.item.id}`}
+      aria-current={props.view === props.item.id ? "page" : undefined}
+    >
+      <Icon name={props.item.icon} />
+      <span>{props.item.label}</span>
+    </a>
   );
 }
 
+/** The cursor in the search box, going to Discover first when it is not on screen. */
+function startSearch() {
+  if (parseRoute(pageUrl().split("?")[0]).name !== "discover") {
+    navigate("/discover");
+    // Drawn now rather than later: a phone only opens its keyboard from inside the tap itself.
+    flush();
+  }
+  focusSearch();
+}
+
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
 export function App() {
-  const [view, setView] = createSignal<View>("discover");
-  const [selected, setSelected] = createSignal<number | null>(null);
+  // The page on screen, which stays put while an anime is open over it.
+  const page = createMemo(() => pageUrl());
+  const pageRoute = createMemo(() => parseRoute(page().split("?")[0]));
+  const view = createMemo(() => pageRoute().name);
+  const search = createMemo(() => page().split("?")[1] ?? "");
+  const anime = createMemo(() => {
+    const current = route();
+    return current.name === "anime" ? current : null;
+  });
+  const settingsAt = createMemo(() => {
+    const current = pageRoute();
+    return findSettingsPage(...(current.name === "settings" ? [current.tab, current.page] : []));
+  });
+  const activityTab = createMemo(() => {
+    const current = pageRoute();
+    return current.name === "activity" ? current.tab : "downloads";
+  });
   const [token, setToken] = createSignal(0);
   const [statusOpen, setStatusOpen] = createSignal(false);
   const [health, setHealth] = createSignal<Awaited<ReturnType<typeof getHealth>> | null>(null);
@@ -105,17 +123,37 @@ export function App() {
     }, 60000);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setSelected(null);
-        setStatusOpen(false);
+      // The anime window closes itself on Escape; it is a native dialog.
+      if (event.key === "Escape") setStatusOpen(false);
+      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target)) {
+        // Not over a window, and not before there is anything to search.
+        if (configured() !== true || document.querySelector("dialog[open], [role=dialog]")) return;
+        event.preventDefault();
+        startSearch();
       }
     };
     window.addEventListener("keydown", onKey);
+    document.addEventListener("click", onLinkClick);
 
     return () => {
       clearInterval(timer);
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("click", onLinkClick);
     };
+  });
+
+  createEffect(
+    () => {
+      if (view() === "settings") return `${settingsAt().page.title} settings`;
+      const name = view() === "activity" ? activityTab() : view();
+      return name.charAt(0).toUpperCase() + name.slice(1);
+    },
+    title => {
+      document.title = `${title} · Hikari`;
+    }
+  );
+  createEffect(page, () => {
+    setStatusOpen(false);
   });
 
   // The list integration shares AniList's endpoint, so its latency is AniList's.
@@ -152,11 +190,6 @@ export function App() {
     const configured = services().filter(service => service.configured);
     return { ok: configured.filter(service => service.ok).length, total: configured.length };
   });
-
-  const pick = (next: View) => {
-    setView(next);
-    setStatusOpen(false);
-  };
 
   const signOut = async (everywhere: boolean) => {
     await logout(everywhere).catch(() => null);
@@ -217,13 +250,9 @@ export function App() {
           <Icon name="refresh" size={18} />
         </button>
 
-        <button
-          class={["icon-btn", { active: view() === "settings" }]}
-          onClick={() => pick("settings")}
-          aria-label="Settings"
-        >
+        <a class={["icon-btn", { active: view() === "settings" }]} href="/settings/services/jellyseerr" aria-label="Settings">
           <Icon name="settings" size={18} />
-        </button>
+        </a>
       </header>
 
       <Show when={statusOpen()}>
@@ -284,7 +313,7 @@ export function App() {
             show an error, and offering them as the first thing you see is a bad welcome. */}
         <Show when={configured() === true}>
           <div class="nav">
-            <NavButtons view={view()} onSelect={pick} itemClass="nav-item" />
+            <For each={SECTIONS}>{item => <NavLink item={item} view={view()} class="nav-item" />}</For>
           </div>
         </Show>
 
@@ -329,14 +358,14 @@ export function App() {
               </div>
             )}
           </Show>
-          <button
+          <a
             class={["nav-item", "compact", { active: view() === "settings" }]}
-            onClick={() => pick("settings")}
+            href="/settings/services/jellyseerr"
             aria-current={view() === "settings" ? "page" : undefined}
           >
             <Icon name="settings" />
             Settings
-          </button>
+          </a>
         </div>
       </nav>
 
@@ -364,6 +393,8 @@ export function App() {
             <Match when={configured() === false || view() === "settings"}>
               <Settings
                 welcome={configured() === false}
+                at={settingsAt()}
+                checks={health()?.checks ?? {}}
                 token={token()}
                 // Saving the first service must not throw you straight into Discover: the point
                 // of the welcome screen is to fill in the optional ones too.
@@ -375,22 +406,19 @@ export function App() {
                   loadConfigured();
                   loadHealth();
                   refresh();
-                  setView("settings");
+                  // From the welcome screen, which has no address of its own.
+                  if (view() !== "settings") navigate("/settings/services/jellyseerr", { replace: true });
                 }}
-                onExit={() => setView("discover")}
               />
             </Match>
             <Match when={view() === "discover"}>
-              <Discover token={token()} onOpen={setSelected} onChanged={refresh} />
+              <Discover token={token()} search={search()} onChanged={refresh} />
             </Match>
             <Match when={view() === "schedule"}>
-              <Schedule token={token()} onOpen={setSelected} />
-            </Match>
-            <Match when={view() === "search"}>
-              <Search token={token()} onOpen={setSelected} />
+              <Schedule token={token()} search={search()} />
             </Match>
             <Match when={view() === "activity"}>
-              <Activity token={token()} />
+              <Activity tab={activityTab()} token={token()} search={search()} />
             </Match>
           </Switch>
         </Errored>
@@ -398,41 +426,18 @@ export function App() {
 
       <Show when={configured() === true}>
         <nav class="tabbar" aria-label="Sections">
-          <NavButtons view={view()} onSelect={pick} itemClass="tab" />
+          <NavLink item={SECTIONS[0]} view={view()} class="tab" />
+          <NavLink item={SECTIONS[1]} view={view()} class="tab" />
+          <button class="tab" onClick={startSearch}>
+            <Icon name="search" />
+            <span>Search</span>
+          </button>
+          <NavLink item={SECTIONS[2]} view={view()} class="tab" />
         </nav>
       </Show>
 
-      <Show when={selected()}>
-        {id => (
-          <Errored
-            fallback={(error, reset) => (
-              <>
-                <div class="panel-scrim" onClick={() => setSelected(null)} />
-                <aside class="panel">
-                  <div class="panel-body" style={{ "padding-top": "60px" }}>
-                    <div class="notice bad">{String(error())}</div>
-                    <button class="btn" onClick={reset}>
-                      Retry
-                    </button>
-                    <button class="btn ghost" onClick={() => setSelected(null)}>
-                      Close
-                    </button>
-                  </div>
-                </aside>
-              </>
-            )}
-          >
-            <Loading fallback={<div class="panel-scrim" />}>
-              <Detail
-                id={id()}
-                token={token()}
-                onClose={() => setSelected(null)}
-                onRequested={refresh}
-                onOpen={setSelected}
-              />
-            </Loading>
-          </Errored>
-        )}
+      <Show when={configured() === true && anime()}>
+        {open => <Detail id={open().id} episode={open().episode} token={token()} onRequested={refresh} />}
       </Show>
     </div>
     </Show>

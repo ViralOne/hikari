@@ -3,11 +3,34 @@ import { getDiscover, getHidden, hideAnime, showAnime, type Anime, type HiddenTi
 import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
 import { Rail, RailSkeleton } from "../components/Rail";
+import { SearchBar } from "../components/SearchBar";
+import { discoverPath, isSearching, parseSearch } from "../routes";
 import { load, move, order, reconcile, save, toggle, type RowLayout } from "../rows";
+import { SearchResults } from "./SearchResults";
 
 const fetchDiscover = (_token: number) => getDiscover();
 
-export function Discover(props: { token: number; onOpen: (id: number) => void; onChanged?: () => void }) {
+/** The search box over either the rows or what was searched for. */
+export function Discover(props: { token: number; search: string; onChanged?: () => void }) {
+  const query = createMemo(() => parseSearch(props.search));
+  const searching = createMemo(() => isSearching(query()));
+
+  return (
+    <>
+      <SearchBar query={query()} />
+      <Show when={searching()}>
+        <SearchResults query={query()} token={props.token} />
+      </Show>
+      {/* Hidden rather than removed, so clearing a search brings the rows back at once and where
+          they were scrolled to. */}
+      <div hidden={searching()}>
+        <Rows token={props.token} onChanged={props.onChanged} />
+      </div>
+    </>
+  );
+}
+
+function Rows(props: { token: number; onChanged?: () => void }) {
   const data = createMemo(() => fetchDiscover(props.token));
 
   // "Not interested". The server drops hidden titles from the rows on the next load; this holds the
@@ -88,6 +111,12 @@ export function Discover(props: { token: number; onOpen: (id: number) => void; o
   );
   const titleFor = (id: string) => data().rows.find(row => row.id === id)?.title ?? id;
 
+  // Two rows are a season of AniList, and the title ends with which one: "Coming next · Winter 2027".
+  const seeAll = (row: { id: string; title: string }) => {
+    const named = row.id === "airing" || row.id === "upcoming" ? row.title.match(/(Winter|Spring|Summer|Fall) (\d{4})$/) : null;
+    return named ? discoverPath({ season: named[1], year: named[2] }) : undefined;
+  };
+
   const pool = createMemo(() => {
     const airing = data().rows.find(row => row.id === "airing")?.media ?? [];
     return airing.filter(item => item.banner && !justHidden().has(item.id)).slice(0, 8);
@@ -101,9 +130,9 @@ export function Discover(props: { token: number; onOpen: (id: number) => void; o
   return (
     <>
       {/* Hero and rails get their own boundaries so one slow row cannot hold the page hostage. */}
-      <Loading fallback={<div class="skeleton" style={{ height: "380px", "border-radius": "0" }} />}>
+      <Loading fallback={<div class="skeleton" style={{ height: "380px", margin: "14px var(--gutter) 0", "border-radius": "24px" }} />}>
         <Show when={spotlight()}>
-          {anime => <Hero anime={anime()} eyebrow="Airing now" onOpen={props.onOpen} />}
+          {anime => <Hero anime={anime()} eyebrow="Airing now" />}
         </Show>
       </Loading>
 
@@ -222,7 +251,8 @@ export function Discover(props: { token: number; onOpen: (id: number) => void; o
                 title={row.title}
                 note={`${row.media.filter(item => item.library).length} in library`}
                 media={row.media}
-                onOpen={props.onOpen}
+                more={seeAll(row)}
+               
                 onHide={hide}
               />
             </Show>

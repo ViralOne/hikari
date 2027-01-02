@@ -139,6 +139,17 @@ try {
   check("with Jellyfin progress", detail.watch?.played === 2 && detail.watch?.episodes?.next?.episode === 3, JSON.stringify(detail.watch));
   check("with the list entry", detail.list?.status === "CURRENT" && detail.list?.progress === 2);
   check(
+    "with every file in Jellyfin by episode number, for the play buttons",
+    detail.watch?.episodes?.items?.map(item => `${item.number}:${item.id}:${item.played}`).join(" ") ===
+      "1:jf-ep-1:true 2:jf-ep-2:true 3:jf-ep-3:false 4:jf-ep-4:false",
+    JSON.stringify(detail.watch?.episodes?.items)
+  );
+  check(
+    "and where those buttons go",
+    detail.links?.jellyfin === `${fakes.urls.jellyfin}/web/#/details?serverId=jf-server&id=`,
+    detail.links?.jellyfin
+  );
+  check(
     "Jellyseerr resolved it to TMDB 60001, not yet requested",
     detail.request?.matched === true && detail.request?.tmdbId === 60001 && detail.request?.status === "none",
     JSON.stringify(detail.request && { matched: detail.request.matched, tmdbId: detail.request.tmdbId, status: detail.request.status })
@@ -236,6 +247,10 @@ try {
     JSON.stringify(after.request?.seasons)
   );
 
+  const asked = await readJson(await hikari.call("/api/requests"));
+  const mine = asked.items?.find(item => item.id === 900);
+  check("the Requests view lists it by name, with who asked", Boolean(mine?.title) && mine.requestedBy === "tester" && asked.error === null, JSON.stringify(mine));
+
   const duplicate = await hikari.call("/api/request", {
     method: "POST",
     body: { tmdbId: 60002, mediaType: "tv", seasons: [1], forceAnime: true, anilistId: 202, whole: false }
@@ -249,13 +264,6 @@ try {
   );
   const posts = fakes.calls.filter(call => call.service === "jellyseerr" && call.method === "POST" && call.path === "/api/v1/request");
   check("and Jellyseerr was not asked a second time", posts.length === 1, `${posts.length} POSTs`);
-
-  const activity = await readJson(await hikari.call("/api/activity"));
-  check(
-    "the request shows up in activity",
-    activity.requests?.some(item => item.id === 900 && item.tmdbId === 60002 && item.mediaStatus === "pending"),
-    JSON.stringify(activity.requests)
-  );
 
   // -------------------------------------------------------------------------------------------
   console.log("\nthe AniList list");

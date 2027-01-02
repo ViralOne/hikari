@@ -378,6 +378,12 @@ export function series() {
       episodeCount: item.statistics?.episodeCount ?? 0,
       episodeFileCount: item.statistics?.episodeFileCount ?? 0,
       sizeOnDisk: item.statistics?.sizeOnDisk ?? 0,
+      seasons: (item.seasons || []).map(season => ({
+        number: season.seasonNumber,
+        files: season.statistics?.episodeFileCount ?? 0,
+        aired: season.statistics?.episodeCount ?? 0,
+        total: season.statistics?.totalEpisodeCount ?? 0
+      })),
       // As Sonarr has them, for searches elsewhere (AniDB's title list) that the keys would mangle.
       titles: [...new Set([item.title, ...(item.alternateTitles || []).map(alt => alt.title)].filter(Boolean))],
       keys: [...new Set(

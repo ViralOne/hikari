@@ -39,7 +39,8 @@
 | `POST /api/autolink` | Runs a sweep. Dry run unless `{"confirm":true}` |
 | `POST /api/hooks/sonarr` | Sonarr Connect webhook target |
 | `POST /api/hooks/jellyfin` | Jellyfin Webhook plugin target. A finished episode becomes AniList progress when `anilist.scrobble` and writes are on; otherwise answers `{ ok, ignored, reason }`. See [Jellyfin and AniList](jellyfin-anilist.md) |
-| `GET /api/activity` | Sonarr queue, torrents, recent requests, and per-section errors |
+| `GET /api/activity` | Sonarr queue, torrents, and per-section errors |
+| `GET /api/requests` | The latest 100 Jellyseerr requests by title, each with how far it has come |
 | `GET /api/homepage` | Flat counters for a dashboard widget |
 
 The settings routes need a Jellyfin administrator account when the login is on, or the shared token
