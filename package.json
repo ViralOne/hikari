@@ -20,16 +20,16 @@
     "fixtures:cours": "node --env-file-if-exists=.env scripts/build-cour-fixtures.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.28"
+    "@hono/node-server": "^2.2.0",
+    "hono": "^5.0.6"
   },
   "devDependencies": {
     "@fontsource-variable/onest": "^5.3.1",
-    "@fontsource-variable/schibsted-grotesk": "^5.3.0",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
     "@solidjs/vite-plugin": "3.0.1",
-    "@solidjs/web": "2.0.4",
-    "solid-js": "2.0.4",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.6"
   }
 }
