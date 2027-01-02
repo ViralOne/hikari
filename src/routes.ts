@@ -2,8 +2,13 @@ import { findSettingsPage, settingsPath } from "./settingsPages.ts";
 
 // Every screen's address. Pure, so it is testable without a browser; router.ts holds the live one.
 
+/** Activity's tabs. The first has no name in the address, so /activity stays what it was. */
+export const ACTIVITY_TABS = ["downloads", "requests", "health"] as const;
+export type ActivityTab = (typeof ACTIVITY_TABS)[number];
+
 export type Route =
-  | { name: "discover" | "schedule" | "activity" }
+  | { name: "discover" | "schedule" }
+  | { name: "activity"; tab: ActivityTab }
   | { name: "settings"; tab: string; page: string }
   | { name: "anime"; id: number; episode: number | null };
 
@@ -22,7 +27,8 @@ export function parseRoute(pathname: string): Route {
     const { tab, page } = findSettingsPage(second, third);
     return { name: "settings", tab: tab.id, page: page.id };
   }
-  if (first === "schedule" || first === "activity") return { name: first };
+  if (first === "activity") return { name: first, tab: ACTIVITY_TABS.find(tab => tab === second) ?? "downloads" };
+  if (first === "schedule") return { name: first };
   return { name: "discover" };
 }
 
@@ -32,8 +38,11 @@ export function routePath(route: Route): string {
     const { tab, page } = findSettingsPage(route.tab, route.page);
     return settingsPath(tab, page);
   }
+  if (route.name === "activity") return activityPath(route.tab);
   return `/${route.name}`;
 }
+
+export const activityPath = (tab: ActivityTab) => (tab === "downloads" ? "/activity" : `/activity/${tab}`);
 
 export const animePath = (id: number, episode?: number | null) =>
   `/anime/${id}${episode ? `/episode/${episode}` : ""}`;

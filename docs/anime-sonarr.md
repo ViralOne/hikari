@@ -5,7 +5,7 @@ shows up in Jellyfin. Every rule here comes from something that went wrong on a 
 fansubs, "Multi-Subs" releases with no subtitles in them, second copies of episodes nobody could remove,
 and preferred groups rejected by an overly broad rule.
 
-Hikari's **Activity → Anime health** panel checks most of this for you. This page is what to set so it has
+Hikari's **Activity → Health** panel checks most of this for you. This page is what to set so it has
 less to find.
 
 ## How a file should travel
@@ -20,7 +20,7 @@ Sonarr import ──► hardlink + rename into /data/anime/<Series>/Season N/
 Shoko hashes it ──► AniDB match ──► Shokofin ──► Jellyfin
                        │ no match (new release AniDB does not know)
                        ▼
-Hikari auto-link, or Activity → Anime health → Link… (you confirm)
+Hikari auto-link, or Activity → Health → Link… (you confirm)
 ```
 
 Two rules keep this working, and nearly every duplicate traced back to breaking one of them:
@@ -153,7 +153,7 @@ episode is never fetched.
     AniList's entry that aired that week, against AniDB's titles, years ("… (2026)" is the new season)
     and air dates. A clear winner gets its Shoko series created and linked; a tie is left for you, or for
     a free AI (Groq and/or OpenRouter, Settings → Automation → AI assistant) if a key is set. The dialog says which of these chose the series.
-  - **Anime health → Not in Jellyfin → Link…** shows everything else with a guess filled in and the reason
+  - **Activity → Health → Not in Jellyfin → Link…** shows everything else with a guess filled in and the reason
     for it. You confirm; it links and rescans Jellyfin. Hand links can be undone there.
 
 ## Season numbering
@@ -166,7 +166,7 @@ number it had to guess.
 
 ## What Hikari checks
 
-**Activity → Anime health**:
+**Activity → Health**:
 
 | Box | Means | Fix |
 |---|---|---|
@@ -187,7 +187,7 @@ The languages that count as watchable are set with `WATCH_LANGUAGES` (default `e
 
 | Symptom | Likely cause |
 |---|---|
-| Episode on disk, missing in Jellyfin | Unlinked in Shoko: Anime health → Link… |
+| Episode on disk, missing in Jellyfin | Unlinked in Shoko: Activity → Health → Link… |
 | Only some episodes of a new season show | Same; often AniDB matched one release and not the others |
 | Two files for one episode | A torrent saved into the library; Extra copies → Remove copy |
 | Subtitles in the wrong language or none | Release name lied; No subtitles → Find better. Add the group's marker to *Anime Foreign Subs Only* |

@@ -7,29 +7,6 @@
   padding-bottom: 110px;
 }
 
-.setup-tabs {
-  display: flex;
-  gap: 28px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--border);
-}
-.setup-tabs a {
-  padding: 10px 0;
-  border-bottom: 2px solid transparent;
-  color: var(--text-dim);
-  font-size: 15px;
-  font-weight: 540;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.setup-tabs a:hover {
-  color: var(--text);
-}
-.setup-tabs a[aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
 .setup-pills {
   display: flex;
   flex-wrap: wrap;

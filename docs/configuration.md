@@ -22,7 +22,7 @@ Every variable goes in `.env`. Anything left blank disables its feature rather t
 | `ANIME_ROOT` | no | Library path used to recognise a torrent as anime. Default `/data/anime` |
 | `FAKE_GUARD` | no | `false` turns off the fake release guard, which removes and blocklists queued torrents that hold no video, only executables or a bare archive, and lets Sonarr or Radarr search again. Default on |
 | `FAKE_GUARD_INTERVAL_MINUTES` | no | How often the guard checks the queues. Default `10` |
-| `WATCH_LANGUAGES` | no | Subtitle or audio languages that make a file watchable, as ISO 639-2 codes Sonarr reports (`eng`, `rum`, `jpn`). Files with none of them are listed in Anime health. Default `eng` |
+| `WATCH_LANGUAGES` | no | Subtitle or audio languages that make a file watchable, as ISO 639-2 codes Sonarr reports (`eng`, `rum`, `jpn`). Files with none of them are listed in Activity → Health. Default `eng` |
 | `ANILIST_TOKEN` | no | AniList token ([how to get one](jellyfin-anilist.md#2-get-an-anilist-token)). Discovery works without one; this adds your list status and progress, and the **Continue the story** and **Ready to start** rows |
 | `AI_PROVIDERS` | no | Which free AI providers settle AniDB matches the title rules score as a tie: `auto` (default: every provider with a key, Groq first, OpenRouter if Groq can't answer), `groq`, `openrouter`, or `openrouter,groq`. Only titles, dates and episode counts are sent, and only for ties |
 | `GROQ_API_KEY` | no | Free key from console.groq.com. Fast, with generous free limits |

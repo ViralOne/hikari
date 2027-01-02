@@ -6,6 +6,7 @@ import "./styles.css";
 import "./styles/search.css";
 import "./styles/window.css";
 import "./styles/settings.css";
+import "./styles/activity.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root not found");

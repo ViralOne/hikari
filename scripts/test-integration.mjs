@@ -247,6 +247,10 @@ try {
     JSON.stringify(after.request?.seasons)
   );
 
+  const asked = await readJson(await hikari.call("/api/requests"));
+  const mine = asked.items?.find(item => item.id === 900);
+  check("the Requests view lists it by name, with who asked", Boolean(mine?.title) && mine.requestedBy === "tester" && asked.error === null, JSON.stringify(mine));
+
   const duplicate = await hikari.call("/api/request", {
     method: "POST",
     body: { tmdbId: 60002, mediaType: "tv", seasons: [1], forceAnime: true, anilistId: 202, whole: false }
@@ -260,13 +264,6 @@ try {
   );
   const posts = fakes.calls.filter(call => call.service === "jellyseerr" && call.method === "POST" && call.path === "/api/v1/request");
   check("and Jellyseerr was not asked a second time", posts.length === 1, `${posts.length} POSTs`);
-
-  const activity = await readJson(await hikari.call("/api/activity"));
-  check(
-    "the request shows up in activity",
-    activity.requests?.some(item => item.id === 900 && item.tmdbId === 60002 && item.mediaStatus === "pending"),
-    JSON.stringify(activity.requests)
-  );
 
   // -------------------------------------------------------------------------------------------
   console.log("\nthe AniList list");

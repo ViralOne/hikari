@@ -12,7 +12,7 @@ const OPTIONS: Record<Filter, Array<{ value: string; label: string }>> = {
   format: [
     { value: "TV", label: "TV" },
     { value: "TV_SHORT", label: "TV short" },
-    { value: "MOVIE", label: "Film" },
+    { value: "MOVIE", label: "Movie" },
     { value: "OVA", label: "OVA" },
     { value: "ONA", label: "ONA" },
     { value: "SPECIAL", label: "Special" }

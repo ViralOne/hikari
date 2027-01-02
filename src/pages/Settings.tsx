@@ -597,7 +597,7 @@ export function Settings(props: {
 
         <Show when={!props.welcome}>
           <h1 class="setup-title">Settings</h1>
-          <nav class="setup-tabs" aria-label="Settings">
+          <nav class="tabs" aria-label="Settings">
             <For each={SETTINGS_TABS}>
               {tab => (
                 <a href={settingsPath(tab, tab.pages[0])} aria-current={tab.id === props.at.tab.id ? "true" : undefined}>

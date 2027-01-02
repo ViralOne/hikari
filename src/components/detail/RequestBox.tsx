@@ -4,7 +4,7 @@ import { bytes } from "../../format";
 import { CourActions, LumpedNotice, NarrowNotice } from "../CourNotice";
 import { Icon } from "../Icon";
 import type { DetailActions } from "./actions";
-import { defaultSelection, sendableSeasons, type Selection } from "./seasons";
+import { defaultSelection, requestLabel, sendableSeasons, type Selection } from "./seasons";
 
 export function RequestBox(props: { anime: AnimeDetail; actions: DetailActions }) {
   return (
@@ -301,11 +301,7 @@ function Matched(props: { anime: AnimeDetail; actions: DetailActions; request: R
               <i class="spinner" />
             </Show>
             <Show when={!actions().requestedSelection()} fallback={<>Requested, waiting on Jellyseerr</>}>
-              Request {chosenCount()} {request().mediaType === "tv" ? "season" : "movie"}
-              {chosenCount() === 1 ? "" : "s"}
-              <Show when={submittable().length > 0 && seasonList().length > 0}>
-                <span class="dim"> ({submittable().join(", ")})</span>
-              </Show>
+              {chosenCount() === 0 ? "Pick a season to request" : requestLabel(request().mediaType, submittable())}
             </Show>
           </button>
 

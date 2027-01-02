@@ -12,7 +12,7 @@ Only Jellyseerr is required. Everything else is optional and simply disables the
 | Sonarr | "In library" badges, episode counts, queue | No library badges |
 | Jellyfin | Watch progress and next-up | No progress bars |
 | Shoko | True episode counts from AniDB, missing episodes, release groups, automatic episode linking | Counts fall back to what is on disk |
-| Radarr | Library badges for films | Films show no badge |
+| Radarr | Library badges for movies | Movies show no badge |
 | qBittorrent | Torrent activity view | That section is empty |
 
 You also need Docker, or Node 22+ if you want to run it directly. No configuration file is

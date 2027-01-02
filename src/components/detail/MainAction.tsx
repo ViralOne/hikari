@@ -4,7 +4,7 @@ import { countdown } from "../../format";
 import { Icon } from "../Icon";
 import type { DetailActions } from "./actions";
 import { ownsSeason, type Tile } from "./episodes";
-import { defaultSelection, sendableSeasons } from "./seasons";
+import { defaultSelection, requestLabel, sendableSeasons } from "./seasons";
 
 type Action = { label: string; icon?: string; href?: string; run?: () => void };
 
@@ -16,7 +16,7 @@ const jumpTo = (id: string) => {
 
 /** The one thing you most likely want to do with this title, for the episode picked. */
 export function MainAction(props: { anime: AnimeDetail; actions: DetailActions; tile: Tile | null }) {
-  const isFilm = () => props.anime.format === "MOVIE";
+  const isMovie = () => props.anime.format === "MOVIE";
 
   const requestAction = (): Action | null => {
     const match = props.anime.request;
@@ -38,7 +38,7 @@ export function MainAction(props: { anime: AnimeDetail; actions: DetailActions; 
       return { label: "Choose what to request", icon: "download", run: () => jumpTo("request") };
     }
     return {
-      label: isFilm() ? "Request this film" : "Request this season",
+      label: requestLabel(match.mediaType, chosen),
       icon: "download",
       run: () =>
         props.actions.submit(
@@ -55,7 +55,7 @@ export function MainAction(props: { anime: AnimeDetail; actions: DetailActions; 
     const link = props.anime.links?.jellyfin;
 
     if (tile?.itemId && link) {
-      const what = isFilm() ? "film" : `episode ${tile.number}`;
+      const what = isMovie() ? "the movie" : `episode ${tile.number}`;
       return {
         label: tile.state === "seen" ? `Watch ${what} again` : `Play ${what}`,
         icon: "play",

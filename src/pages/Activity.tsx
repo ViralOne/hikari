@@ -1,10 +1,13 @@
-import { createMemo, createSignal, For, Loading, onSettled, Repeat, Show } from "solid-js";
-import { getActivity, TORRENT_PAGE_SIZES } from "../api";
+import { createMemo, createSignal, For, Loading, Match, onSettled, Repeat, Show, Switch } from "solid-js";
+import { getActivity, getRequests, TORRENT_PAGE_SIZES } from "../api";
 import { bytes, eta, queueState, speed, torrentState } from "../format";
 import { StateLabel } from "../components/StateLabel";
 import { AnimeHealthSection } from "./AnimeHealth";
 import { SonarrLabel } from "../components/SonarrLabel";
+import { Tabs } from "../components/Tabs";
 import { navigate } from "../router";
+import { ACTIVITY_TABS, activityPath, type ActivityTab } from "../routes";
+import { Requests, RequestsLoading } from "./Requests";
 
 const fetchActivity = (_token: number, _tick: number, scope: "anime" | "all", page: number, size: number) =>
   getActivity(scope, page, size);
@@ -14,7 +17,63 @@ const SCOPE_KEY = "hikari:activity:scope";
 // Anime is the default; "all" is only kept once someone picks it.
 const storedScope = (): Scope => (localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "anime");
 
-export function Activity(props: { token: number; search: string }) {
+const TITLES: Record<ActivityTab, string> = { downloads: "Downloads", requests: "Requests", health: "Health" };
+
+const fetchRequests = (_token: number, _tick: number) => getRequests();
+
+export function Activity(props: { tab: ActivityTab; token: number; search: string }) {
+  const [tick, setTick] = createSignal(0);
+  onSettled(() => {
+    const timer = setInterval(() => setTick(value => value + 1), 60000);
+    return () => clearInterval(timer);
+  });
+  // Read on every tab, for the count of the ones that went wrong: a failed request says nothing
+  // anywhere else, and looks exactly like one that is still on its way.
+  const requests = createMemo(() => fetchRequests(props.token, tick()));
+  const attention = createMemo(() => requests().items.filter(item => item.state === "failed" || item.state === "approval").length);
+
+  const badge = () => (
+    <Loading fallback={null}>
+      <Show when={attention() > 0}>
+        <span class="tab-count">
+          {attention()}
+          <span class="visually-hidden"> need attention</span>
+        </span>
+      </Show>
+    </Loading>
+  );
+
+  return (
+    <>
+      <div class="section">
+        <Tabs
+          label="Activity"
+          items={ACTIVITY_TABS.map(tab => ({
+            title: TITLES[tab],
+            href: activityPath(tab),
+            current: props.tab === tab,
+            badge: tab === "requests" ? badge : undefined
+          }))}
+        />
+      </div>
+      <Switch>
+        <Match when={props.tab === "downloads"}>
+          <Downloads token={props.token} search={props.search} />
+        </Match>
+        <Match when={props.tab === "requests"}>
+          <Loading fallback={<RequestsLoading />}>
+            <Requests list={requests()} search={props.search} />
+          </Loading>
+        </Match>
+        <Match when={props.tab === "health"}>
+          <AnimeHealthSection token={props.token} />
+        </Match>
+      </Switch>
+    </>
+  );
+}
+
+function Downloads(props: { token: number; search: string }) {
   // A live download dashboard that only refreshed on mount showed frozen numbers while the
   // server-side data turned over every 15s.
   const [tick, setTick] = createSignal(0);
@@ -76,9 +135,7 @@ export function Activity(props: { token: number; search: string }) {
         </div>
       }
     >
-      <section class="section">
-        <div class="section-head">
-          <h2 class="section-title">Right now</h2>
+      <section class="section act-bar">
           <div class="chips" role="group" aria-label="Show">
             <button class={["btn ghost tiny", { active: scope() === "anime" }]} aria-pressed={scope() === "anime" ? "true" : "false"} onClick={() => pickScope("anime")}>
               Anime
@@ -91,7 +148,6 @@ export function Activity(props: { token: number; search: string }) {
             {totals().queue} in Sonarr queue · {totals().active} downloading · ↓ {speed(totals().down)} · ↑{" "}
             {speed(totals().up)} · {totals().anime} anime torrents
           </span>
-        </div>
       </section>
 
       <section class="section">
@@ -110,7 +166,7 @@ export function Activity(props: { token: number; search: string }) {
           }
         >
           <div class="box" style={{ padding: "14px 6px" }}>
-            <table class="table">
+            <table class="table stack">
               <thead>
                 <tr>
                   <th>Series</th>
@@ -124,18 +180,18 @@ export function Activity(props: { token: number; search: string }) {
                 <For each={queue()}>
                   {item => (
                     <tr>
-                      <td>
+                      <td class="fill">
                         <div class="truncate">{item.series}</div>
                         <Show when={item.messages.length > 0}>
-                          <div style={{ color: "var(--warn)", "font-size": "11px" }}>{item.messages[0]}</div>
+                          <div class="act-message">{item.messages[0]}</div>
                         </Show>
                       </td>
                       <td>{item.episode ?? "—"}</td>
-                      <td>{item.quality ?? "—"}</td>
+                      <td style={{ "white-space": "nowrap" }}>{item.quality ?? "—"}</td>
                       <td>
                         <StateLabel state={queueState(item.trackedStatus ?? item.status)} raw={item.trackedStatus ?? item.status} />
                       </td>
-                      <td class="num">{bytes(item.sizeleft)}</td>
+                      <td class={["num", { "empty-cell": !item.sizeleft }]} data-label="left">{item.sizeleft ? bytes(item.sizeleft) : "—"}</td>
                     </tr>
                   )}
                 </For>
@@ -162,7 +218,7 @@ export function Activity(props: { token: number; search: string }) {
           }
         >
           <div class="box" style={{ padding: "14px 6px" }}>
-            <table class="table">
+            <table class="table stack">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -181,7 +237,7 @@ export function Activity(props: { token: number; search: string }) {
                         <div class="truncate" title={torrent.name}>
                           {torrent.name}
                         </div>
-                        <div style={{ color: "var(--text-faint)", "font-size": "11px" }}>
+                        <div class="act-sub">
                           {/* Anime is matched to its Sonarr series; anything else keeps the client's own labels. */}
                           <Show when={torrent.isAnime} fallback={torrent.category || "no category"}>
                             <SonarrLabel series={torrent.sonarr} fallback={torrent.category} />
@@ -192,14 +248,14 @@ export function Activity(props: { token: number; search: string }) {
                       <td>
                         <StateLabel state={torrentState(torrent.state)} raw={torrent.state} />
                       </td>
-                      <td>
-                        <div class="bar">
+                      <td class={{ "empty-cell": torrent.progress >= 1 }}>
+                        <div class={["bar", { done: torrent.progress >= 1 }]}>
                           <span style={{ width: `${Math.round(torrent.progress * 100)}%` }} />
                         </div>
                       </td>
                       <td class="num">{bytes(torrent.size)}</td>
-                      <td class="num">{torrent.ratio.toFixed(2)}</td>
-                      <td class="num">{torrent.active ? eta(torrent.eta) : "—"}</td>
+                      <td class="num" data-label="ratio">{torrent.ratio.toFixed(2)}</td>
+                      <td class={["num", { "empty-cell": !torrent.active }]} data-label="ETA">{torrent.active ? eta(torrent.eta) : "—"}</td>
                     </tr>
                   )}
                 </For>
@@ -236,54 +292,6 @@ export function Activity(props: { token: number; search: string }) {
           </span>
         </div>
       </Show>
-
-      <AnimeHealthSection token={props.token} />
-
-      <section class="section">
-        <div class="section-head">
-          <h2 class="section-title">Recent Jellyseerr requests</h2>
-        </div>
-        <Show when={data().errors.requests}>
-          {error => <div class="notice bad">Jellyseerr unreachable: {error()}</div>}
-        </Show>
-        <Show
-          when={data().requests.length > 0}
-          fallback={
-            <Show when={!data().errors.requests}>
-              <div class="notice info">No requests recorded yet.</div>
-            </Show>
-          }
-        >
-          <div class="box" style={{ padding: "14px 6px" }}>
-            <table class="table">
-              <thead>
-                <tr>
-                  <th>TMDB</th>
-                  <th>Type</th>
-                  <th>Seasons</th>
-                  <th>Media status</th>
-                  <th>By</th>
-                  <th class="num">Added</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={data().requests}>
-                  {request => (
-                    <tr>
-                      <td>{request.tmdbId ?? "—"}</td>
-                      <td>{request.mediaType}</td>
-                      <td>{request.seasons.length > 0 ? request.seasons.join(", ") : "—"}</td>
-                      <td>{request.mediaStatus}</td>
-                      <td>{request.requestedBy ?? "—"}</td>
-                      <td class="num">{new Date(request.createdAt).toLocaleDateString()}</td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
-        </Show>
-      </section>
     </Loading>
   );
 }

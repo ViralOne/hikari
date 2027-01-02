@@ -355,23 +355,34 @@ export type SonarrRef = { id: number; title: string; tags: string[] };
 
 export type SeerRequest = {
   id: number;
-  status: number;
-  mediaType: string;
+  mediaType: "tv" | "movie";
   tmdbId: number | null;
-  mediaStatus: string;
+  title: string | null;
+  year: number | null;
+  /** TMDB's poster path, "/abc.jpg". */
+  poster: string | null;
   seasons: number[];
+  state: "failed" | "declined" | "approval" | "ready" | "removed" | "partial" | "unreleased" | "searching";
+  /** Episodes on disk and in the requested seasons, when Sonarr has the show. */
+  files?: number;
+  episodes?: number;
+  releasedOn: string | null;
+  isAnime: boolean;
+  anilistId: number | null;
+  url: string | null;
   requestedBy: string | null;
   createdAt: string;
 };
 
+export type RequestList = { items: SeerRequest[]; total: number; error: string | null; configured: boolean };
+
 export type Activity = {
-  errors: { queue: string | null; torrents: string | null; requests: string | null };
+  errors: { queue: string | null; torrents: string | null };
   queue: QueueItem[];
   /** One page of the scoped torrent list; torrentPage and torrentStats describe all of it. */
   torrents: Torrent[];
   torrentPage: { page: number; pageSize: number; pages: number; total: number };
   torrentStats: { total: number; active: number; down: number; up: number; anime: number };
-  requests: SeerRequest[];
 };
 
 export type UpstreamStat = {
@@ -573,6 +584,15 @@ export const TORRENT_PAGE_SIZES = [10, 25, 50] as const;
 
 export const getActivity = (scope: "anime" | "all" = "anime", page = 1, size = 10) =>
   json<Activity>(`/api/activity?scope=${scope}&page=${page}&size=${size}`);
+
+// A failure becomes a list with its reason, so one service being down does not replace the whole page.
+export const getRequests = (): Promise<RequestList> =>
+  json<RequestList>("/api/requests").catch(err => ({
+    items: [],
+    total: 0,
+    error: err instanceof Error ? err.message : String(err),
+    configured: true
+  }));
 
 export type HealthIssue = "missing-files" | "orphan" | "unmanaged";
 

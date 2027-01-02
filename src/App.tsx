@@ -59,6 +59,10 @@ export function App() {
     const current = pageRoute();
     return findSettingsPage(...(current.name === "settings" ? [current.tab, current.page] : []));
   });
+  const activityTab = createMemo(() => {
+    const current = pageRoute();
+    return current.name === "activity" ? current.tab : "downloads";
+  });
   const [token, setToken] = createSignal(0);
   const [statusOpen, setStatusOpen] = createSignal(false);
   const [health, setHealth] = createSignal<Awaited<ReturnType<typeof getHealth>> | null>(null);
@@ -139,7 +143,11 @@ export function App() {
   });
 
   createEffect(
-    () => (view() === "settings" ? `${settingsAt().page.title} settings` : view().charAt(0).toUpperCase() + view().slice(1)),
+    () => {
+      if (view() === "settings") return `${settingsAt().page.title} settings`;
+      const name = view() === "activity" ? activityTab() : view();
+      return name.charAt(0).toUpperCase() + name.slice(1);
+    },
     title => {
       document.title = `${title} · Hikari`;
     }
@@ -410,7 +418,7 @@ export function App() {
               <Schedule token={token()} search={search()} />
             </Match>
             <Match when={view() === "activity"}>
-              <Activity token={token()} search={search()} />
+              <Activity tab={activityTab()} token={token()} search={search()} />
             </Match>
           </Switch>
         </Errored>

@@ -12,9 +12,10 @@ const check = (name, pass, detail) => {
 const show = value => JSON.stringify(value);
 
 console.log("addresses");
-for (const path of ["/discover", "/schedule", "/activity", "/anime/195604", "/anime/195604/episode/5", "/settings/services/sonarr"]) {
+for (const path of ["/discover", "/schedule", "/activity", "/activity/requests", "/activity/health", "/anime/195604", "/anime/195604/episode/5", "/settings/services/sonarr"]) {
   check(`${path} survives a round trip`, routePath(parseRoute(path)) === path, routePath(parseRoute(path)));
 }
+check("an unknown Activity tab is Downloads", routePath(parseRoute("/activity/nope")) === "/activity");
 check("the root is Discover", parseRoute("/").name === "discover");
 check("the old search address is Discover", parseRoute("/search").name === "discover");
 check("an unknown address is Discover rather than a dead end", parseRoute("/nope/at/all").name === "discover");

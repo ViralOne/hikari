@@ -41,7 +41,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
       service("sonarr", "Sonarr", "Library badges, episode counts and the download queue."),
       service("jellyfin", "Jellyfin", "Watch progress and what to play next."),
       service("shoko", "Shoko", "True episode counts from AniDB, and which episodes are missing."),
-      service("radarr", "Radarr", "Library badges for films."),
+      service("radarr", "Radarr", "Library badges for movies."),
       service("qbittorrent", "qBittorrent", "The torrent activity view.", {
         group: "qbit",
         enabledKey: "qbit",
