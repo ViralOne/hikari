@@ -51,7 +51,7 @@ Add to `services.yaml`:
 Homepage cannot hold a session cookie, so with the login switched on the widget gets
 `{"error":"sign in required"}` and reports **HTTP Error**. Give it a token instead:
 
-1. In Hikari, go to **Settings → API token** and press **Generate**. Copy the value — it is shown
+1. In Hikari, go to **Settings → Access → API token** and press **Generate**. Copy the value — it is shown
    only once.
 2. Add it as a header on the widget:
 

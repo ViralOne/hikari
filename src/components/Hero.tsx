@@ -2,8 +2,9 @@ import { Show } from "solid-js";
 import type { Anime } from "../api";
 import { countdown, formatLabel, seasonLabel, statusLabel } from "../format";
 import { local } from "../img";
+import { animePath } from "../routes";
 
-export function Hero(props: { anime: Anime; eyebrow: string; onOpen: (id: number) => void }) {
+export function Hero(props: { anime: Anime; eyebrow: string }) {
   return (
     <header class="hero">
       <div
@@ -32,9 +33,9 @@ export function Hero(props: { anime: Anime; eyebrow: string; onOpen: (id: number
         </Show>
 
         <div class="meta-row" style={{ gap: "10px", "margin-top": "4px" }}>
-          <button class="btn primary" onClick={() => props.onOpen(props.anime.id)}>
-            View &amp; request
-          </button>
+          <a class="btn primary" href={animePath(props.anime.id)}>
+            View
+          </a>
           <Show when={props.anime.nextEpisode}>
             {next => (
               <span class={["badge", "airing"]}>

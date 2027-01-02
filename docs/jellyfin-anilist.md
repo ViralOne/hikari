@@ -45,14 +45,15 @@ it holds works too. Copy it before you disable the plugin.
 
 Under **Settings → AniList**:
 
-1. Paste the token into **Access token** and press **Test connection**. It should name your account.
-2. Tick **Allow writing to my list** and **Update my list as I watch in Jellyfin**.
+1. On **Account**, paste the token into **Access token** and press **Test connection**. It should name your
+   account. Tick **Allow writing to my list**.
+2. On **Sync from Jellyfin**, tick **Update my list as I watch in Jellyfin**.
 3. Save.
 
-If **Require a Jellyfin login** is on, also press **Generate token** under **API token** and copy it.
+If **Require a Jellyfin login** is on, also press **Generate token** under **Settings → Access → API token** and copy it.
 Jellyfin cannot sign in, so it uses this token instead. It is shown only once.
 
-Hikari follows the Jellyfin user set under **Settings → Jellyfin → User id**. Left blank, that is the first
+Hikari follows the Jellyfin user set under **Settings → Services → Jellyfin → User id**. Left blank, that is the first
 administrator. If you watch as someone else, put that user's id there.
 
 ## 4. Pick the address
@@ -98,7 +99,7 @@ two match.
 
 ## 6. Check that it works
 
-**In Hikari.** **Settings → AniList** lists anything still switched off and shows the last call Jellyfin
+**In Hikari.** **Settings → AniList → Sync from Jellyfin** lists anything still switched off and shows the last call Jellyfin
 made. Mark any episode as played in Jellyfin, press **Test webhook** again, and that call should appear.
 An ordinary TV episode is fine for this: it arrives and changes nothing, which proves the connection.
 
@@ -144,14 +145,14 @@ you why. Nothing is ever downloaded or requested by this route.
 
 ## If your list does not move
 
-**Settings → AniList** shows the last call and why it changed nothing. The answer Jellyfin gets carries the
+**Settings → AniList → Sync from Jellyfin** shows the last call and why it changed nothing. The answer Jellyfin gets carries the
 same reason as a short code.
 
 | Settings says | Code | What to do |
 | --- | --- | --- |
 | Your list was already at that episode or later | `already-at-or-past` | Nothing. Your list already has this episode |
 | It was not a finished episode | `not-a-finished-episode` | Nothing, unless you did finish it. Then mark it as played in Jellyfin |
-| It was a different Jellyfin user | `another-jellyfin-user` | Set **Settings → Jellyfin → User id** to the user who is watching |
+| It was a different Jellyfin user | `another-jellyfin-user` | Set **Settings → Services → Jellyfin → User id** to the user who is watching |
 | One of the two boxes is off | `scrobbling-off`, `anilist-writes-off` | Tick both boxes from step 3 |
 | There is no AniList access token | `anilist-token-missing` | Add the token from step 2 |
 | Shokofin has not tagged that series | `series-not-scoped-to-one-entry` | The series has no AniList or AniDB id. Check that Shoko recognised the files |

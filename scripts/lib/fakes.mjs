@@ -688,7 +688,7 @@ export async function startFakes({ scenario } = {}) {
   // ---------------------------------------------------------------------------------------------
 
   const jellyfin = await serve("jellyfin", ({ method, path, query }) => {
-    if (path === "/System/Info") return { Version: state.jellyfin.version, ServerName: "fake" };
+    if (path === "/System/Info") return { Version: state.jellyfin.version, ServerName: "fake", Id: "jf-server" };
     if (path === "/Users") return state.jellyfin.users;
     if (path === "/Library/VirtualFolders") return state.jellyfin.libraries;
 

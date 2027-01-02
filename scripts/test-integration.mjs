@@ -139,6 +139,17 @@ try {
   check("with Jellyfin progress", detail.watch?.played === 2 && detail.watch?.episodes?.next?.episode === 3, JSON.stringify(detail.watch));
   check("with the list entry", detail.list?.status === "CURRENT" && detail.list?.progress === 2);
   check(
+    "with every file in Jellyfin by episode number, for the play buttons",
+    detail.watch?.episodes?.items?.map(item => `${item.number}:${item.id}:${item.played}`).join(" ") ===
+      "1:jf-ep-1:true 2:jf-ep-2:true 3:jf-ep-3:false 4:jf-ep-4:false",
+    JSON.stringify(detail.watch?.episodes?.items)
+  );
+  check(
+    "and where those buttons go",
+    detail.links?.jellyfin === `${fakes.urls.jellyfin}/web/#/details?serverId=jf-server&id=`,
+    detail.links?.jellyfin
+  );
+  check(
     "Jellyseerr resolved it to TMDB 60001, not yet requested",
     detail.request?.matched === true && detail.request?.tmdbId === 60001 && detail.request?.status === "none",
     JSON.stringify(detail.request && { matched: detail.request.matched, tmdbId: detail.request.tmdbId, status: detail.request.status })

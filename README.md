@@ -53,7 +53,7 @@ Jellyseerr is required. Full instructions: [docs/getting-started.md](docs/gettin
 
 <img src="docs/images/discover.jpg" alt="Discover" />
 
-<img src="docs/images/detail.jpg" alt="Detail panel with watch progress and AniList status" />
+<img src="docs/images/detail.jpg" alt="Anime window with episodes, seasons and AniList status" />
 
 <p>
   <img src="docs/images/setup.png" alt="First-run setup" width="60%" />

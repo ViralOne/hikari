@@ -4,8 +4,9 @@ import { countdown, formatLabel, seasonLabel, statusLabel } from "../format";
 import { LibraryBadge, ScoreBadge, WatchBadge, WatchBar } from "./Badges";
 import { Icon } from "./Icon";
 import { cover as coverSet } from "../img";
+import { animePath } from "../routes";
 
-export function Card(props: { anime: Anime; onOpen: (id: number) => void; onHide?: (anime: Anime) => void }) {
+export function Card(props: { anime: Anime; onHide?: (anime: Anime) => void }) {
   // Without an explicit label the accessible name is the concatenation of every badge and
   // hover-only line, e.g. "In library84%Studio BindTV · 14 epEp 12 in 5h 1mMushoku Tensei…".
   const label = () => {
@@ -46,7 +47,7 @@ export function Card(props: { anime: Anime; onOpen: (id: number) => void; onHide
   // visual changed for cards without a hide handler.
   return (
     <div class="card">
-      <button class="card-main" onClick={() => props.onOpen(props.anime.id)} aria-label={label()}>
+      <a class="card-main" href={animePath(props.anime.id)} aria-label={label()}>
         <div class="card-art" aria-hidden="true" style={props.anime.accent ? { "background-color": props.anime.accent } : undefined}>
           <Show when={props.anime.cover} fallback={<div class="skeleton" style={{ height: "100%" }} />}>
             {cover => {
@@ -95,7 +96,7 @@ export function Card(props: { anime: Anime; onOpen: (id: number) => void; onHide
           {/* The "Ready to start" row says why a planned title is ready, in the same slot. */}
           <Show when={!props.anime.because && props.anime.note}>{note => <div class="card-because">{note()}</div>}</Show>
         </div>
-      </button>
+      </a>
 
       <Show when={props.onHide}>
         {onHide => (

@@ -4,7 +4,7 @@ import { bytes } from "../../format";
 import { CourActions, LumpedNotice, NarrowNotice } from "../CourNotice";
 import { Icon } from "../Icon";
 import type { DetailActions } from "./actions";
-import { defaultSelection, type Selection } from "./seasons";
+import { defaultSelection, sendableSeasons, type Selection } from "./seasons";
 
 export function RequestBox(props: { anime: AnimeDetail; actions: DetailActions }) {
   return (
@@ -62,13 +62,7 @@ function Matched(props: { anime: AnimeDetail; actions: DetailActions; request: R
 
   // What actually gets sent. Already-requested seasons are stripped here, so "all" can never
   // re-request something Jellyseerr already has.
-  const submittable = createMemo<number[]>(() => {
-    if (seasonList().length === 0) return [];
-    const value = selection();
-    const open = openSeasons();
-    const chosen = value === "all" ? open : value;
-    return chosen.filter(number => open.includes(number));
-  });
+  const submittable = createMemo<number[]>(() => sendableSeasons(seasonList(), selection()));
 
   const skipped = createMemo<number[]>(() => {
     const value = selection();
@@ -228,8 +222,8 @@ function Matched(props: { anime: AnimeDetail; actions: DetailActions; request: R
               <div class="notice warn">
                 TMDB has not tagged this with the <code>anime</code> keyword, so Jellyseerr on its own would use
                 your standard TV settings. Hikari will override the request to the anime profile and root folder.
-                Sonarr's series type still has to be corrected after it is added. The button appears in the Sonarr
-                box once it exists.
+                Sonarr's series type still has to be corrected after it is added. The button appears under
+                Library once it exists.
               </div>
             </Show>
           </>

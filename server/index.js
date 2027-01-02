@@ -573,6 +573,9 @@ async function composeAnime(id) {
   // AniList's own count, not Shoko's: what comes back is compared against AniList progress.
   const episodes = watch ? await jellyfin.episodeProgress(watch.ids, anime.episodes).catch(() => null) : null;
 
+  // A match on the whole series can hold other seasons, so its items are not this entry's episodes.
+  const trusted = episodes && !watch.season ? { ...episodes, items: null } : episodes;
+
   return {
     inspection,
     body: {
@@ -584,8 +587,8 @@ async function composeAnime(id) {
       request,
       routing,
       franchise,
-      watch: watch ? { ...watch, episodes } : null,
-      links: seerr.links(anime, request)
+      watch: watch ? { ...watch, episodes: trusted } : null,
+      links: { ...seerr.links(anime, request), jellyfin: await jellyfin.itemLink() }
     }
   };
 }
@@ -2034,7 +2037,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 }
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, info => {
-  console.log(`[hikari] api on http://0.0.0.0:${info.port}${hasBuild ? " (serving dist/)" : " (dev: run vite separately)"}`);
+  console.log(`[hikari] api on http://${info.address}:${info.port}${hasBuild ? " (serving dist/)" : " (dev: run vite separately)"}`);
   for (const [name, on] of Object.entries(enabled)) {
     console.log(`[hikari]   ${on ? "on " : "off"} ${name}`);
   }

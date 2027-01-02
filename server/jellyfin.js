@@ -8,6 +8,17 @@ import { normalize, seasonOrdinal, similarity, usable } from "./match.js";
 // because Shokofin names items without the season ordinal AniList carries.
 export const JELLYFIN_TITLE_THRESHOLD = 0.7;
 
+// Whether a title match is this very season rather than another of the same show. Needs the same
+// season number, written on the Jellyfin item itself unless the titles are as good as identical, and
+// no later part of a split season, which Jellyfin's name would not tell apart from the first.
+const LATER_PART = /\b(?:part|cour)\s*(?:[2-9]|two|three|ii|iii)\b/i;
+
+export function titleIsSeason({ titles, name, score, ordinalMatch }) {
+  if (!ordinalMatch) return false;
+  if (titles.some(title => LATER_PART.test(title)) && !LATER_PART.test(name)) return false;
+  return score >= 0.9 || seasonOrdinal(name) != null;
+}
+
 // Jellyfin 12 only accepts the Authorization header form; X-Emby-Token was removed.
 function headers() {
   return { Authorization: `MediaBrowser Token="${config.jellyfin.key}"`, Accept: "application/json" };
@@ -30,6 +41,15 @@ export function userId() {
 
 export function systemInfo() {
   return cached("jellyfin:system", 5 * 60 * 1000, () => api("/System/Info"));
+}
+
+// The start of a link to an item's page in Jellyfin's own web app; the item id goes on the end.
+// Jellyfin has no address that starts playback, so the page with its play button is as close as it gets.
+export async function itemLink() {
+  const base = enabled.jellyfin ? config.jellyfin.browserUrl : "";
+  if (!base) return null;
+  const server = await systemInfo().catch(() => null);
+  return `${base}/web/#/details?${server?.Id ? `serverId=${encodeURIComponent(server.Id)}&` : ""}id=`;
 }
 
 export function seriesIndex() {
@@ -107,6 +127,7 @@ async function computeProgress(anime, library, shoko) {
 
   let matches = index.byAniList.get(anime.id) || null;
   let via = matches ? "anilist" : null;
+  let sameSeason = false;
 
   // Shokofin sometimes tags an item with only an AniDB id. Shoko bridges AniList's idMal to
   // that AniDB id, which keeps the match exact instead of falling back to a path guess.
@@ -148,6 +169,7 @@ async function computeProgress(anime, library, shoko) {
     if (best) {
       matches = [best.entry];
       via = "title";
+      sameSeason = titleIsSeason({ titles, name: best.entry.name, score: best.score, ordinalMatch: best.ordinalMatch });
     }
   }
 
@@ -175,6 +197,9 @@ async function computeProgress(anime, library, shoko) {
   return {
     via,
     scoped,
+    // Good enough to show its episodes under this title. Never enough to write progress from, which
+    // is what `scoped` is for.
+    season: scoped || (sameSeason && total !== null && aired !== null && onDisk <= aired),
     ids: matches.map(entry => entry.id),
     name: matches[0].name,
     percent,
@@ -392,7 +417,16 @@ async function computeEpisodeProgress(seriesIds, total = null) {
   const run = episodes.filter(item => (item.season ?? 0) !== 0);
   const furthestInRun = furthestPlayed(run.filter(item => item.played));
 
+  // Numbered the way AniList counts, so a tile for episode 5 opens episode 5. Only the run itself.
+  const numbered = numbersAsProgress(run, total ?? Infinity);
+
   return {
+    items: run.map((item, index) => ({
+      number: numbered ? item.episode : index + 1,
+      id: item.id,
+      name: item.name,
+      played: item.played
+    })),
     total: episodes.length,
     played: played.length,
     progress: furthestInRun ? (progressForItem(run, furthestInRun.id, total) ?? 0) : 0,

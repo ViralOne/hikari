@@ -4,6 +4,7 @@ import { bytes, eta, queueState, speed, torrentState } from "../format";
 import { StateLabel } from "../components/StateLabel";
 import { AnimeHealthSection } from "./AnimeHealth";
 import { SonarrLabel } from "../components/SonarrLabel";
+import { navigate } from "../router";
 
 const fetchActivity = (_token: number, _tick: number, scope: "anime" | "all", page: number, size: number) =>
   getActivity(scope, page, size);
@@ -13,7 +14,7 @@ const SCOPE_KEY = "hikari:activity:scope";
 // Anime is the default; "all" is only kept once someone picks it.
 const storedScope = (): Scope => (localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "anime");
 
-export function Activity(props: { token: number }) {
+export function Activity(props: { token: number; search: string }) {
   // A live download dashboard that only refreshed on mount showed frozen numbers while the
   // server-side data turned over every 15s.
   const [tick, setTick] = createSignal(0);
@@ -23,19 +24,30 @@ export function Activity(props: { token: number }) {
   });
 
   // Anime-only is the default on an anime box; the choice is remembered.
-  const [scope, setScope] = createSignal<Scope>(storedScope());
+  // The address says so first, so a refresh or a shared link shows the same rows.
+  const params = createMemo(() => new URLSearchParams(props.search));
+  const scope = createMemo<Scope>(() => {
+    const asked = params().get("scope");
+    return asked === "all" || asked === "anime" ? asked : storedScope();
+  });
   // The server sends one page of torrents; a thousand rows are never fetched or drawn at once.
-  const [page, setPage] = createSignal(1);
-  const [pageSize, setPageSize] = createSignal<number>(TORRENT_PAGE_SIZES[0]);
+  const page = createMemo(() => Math.max(Math.trunc(Number(params().get("page"))) || 1, 1));
+  const pageSize = createMemo<number>(
+    () => TORRENT_PAGE_SIZES.find(size => size === Number(params().get("size"))) ?? TORRENT_PAGE_SIZES[0]
+  );
+  const show = (next: { scope?: Scope; page?: number; size?: number }) => {
+    const query = new URLSearchParams(props.search);
+    query.set("scope", next.scope ?? scope());
+    query.set("page", String(next.page ?? 1));
+    query.set("size", String(next.size ?? pageSize()));
+    navigate(`/activity?${query}`, { replace: true });
+  };
+  const setPage = (next: number) => show({ page: next });
   const pickScope = (next: Scope) => {
-    setScope(next);
-    setPage(1);
     localStorage.setItem(SCOPE_KEY, next);
+    show({ scope: next });
   };
-  const pickSize = (next: number) => {
-    setPageSize(next);
-    setPage(1);
-  };
+  const pickSize = (next: number) => show({ size: next });
 
   const data = createMemo(() => fetchActivity(props.token, tick(), scope(), page(), pageSize()));
   const queue = createMemo(() =>
@@ -199,13 +211,13 @@ export function Activity(props: { token: number }) {
 
       <Show when={paging().total > TORRENT_PAGE_SIZES[0]}>
         <div class="section pager" role="navigation" aria-label="Torrent pages">
-          <button class="btn ghost tiny" disabled={paging().page <= 1} onClick={() => setPage(p => p - 1)}>
+          <button class="btn ghost tiny" disabled={paging().page <= 1} onClick={() => setPage(paging().page - 1)}>
             ‹ Previous
           </button>
           <span class="dim">
             Page {paging().page} of {paging().pages} · {paging().total} torrents
           </span>
-          <button class="btn ghost tiny" disabled={paging().page >= paging().pages} onClick={() => setPage(p => p + 1)}>
+          <button class="btn ghost tiny" disabled={paging().page >= paging().pages} onClick={() => setPage(paging().page + 1)}>
             Next ›
           </button>
           <span class="pager-sizes">

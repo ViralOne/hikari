@@ -21,7 +21,7 @@ the same fix. If the log says the file is not valid JSON, repair it, or delete i
 **`env file .env not found`, or `env_file.0 must be a string`.** Docker Compose is older than 2.24, or your
 compose file requires a `.env` that is not there. See [Quick start](getting-started.md#quick-start).
 
-**AniList does not update when I watch something.** Open Settings → AniList: it lists what is still switched
+**AniList does not update when I watch something.** Open Settings → AniList → Sync from Jellyfin: it lists what is still switched
 off and says what happened to the last call from Jellyfin. If no call is shown, Jellyfin is not getting
 through. [Jellyfin and AniList](jellyfin-anilist.md#6-check-that-it-works) goes through each case.
 

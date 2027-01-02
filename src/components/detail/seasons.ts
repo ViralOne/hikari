@@ -24,6 +24,12 @@ export function defaultSelection(
   return [];
 }
 
+/** The seasons a selection would really send: already requested ones are dropped, so "all" never repeats one. */
+export function sendableSeasons(seasons: SeasonInfo[] | null | undefined, selection: Selection): number[] {
+  const open = (seasons ?? []).filter(season => !season.taken).map(season => season.seasonNumber);
+  return selection === "all" ? open : selection.filter(number => open.includes(number));
+}
+
 /** The selection after one checkbox is clicked. */
 export function nextSelection(seasonNumber: number, current: Selection, allSeasons: number[]): number[] {
   // "all" has to expand to the real season list first, otherwise unticking a box while "all" is

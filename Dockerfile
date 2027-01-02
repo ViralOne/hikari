@@ -11,6 +11,8 @@ FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=7997
+# Every interface inside the container; the published port decides who can reach it.
+ENV HOST=0.0.0.0
 ENV CACHE_FILE=/cache/hikari-cache.json
 
 COPY package.json package-lock.json* ./

@@ -43,6 +43,8 @@ export type RequestMatch = {
 };
 
 export type EpisodeProgress = {
+  /** This season's files in Jellyfin by episode number; null when the match covers other seasons too. */
+  items: Array<{ number: number; id: string; name: string; played: boolean }> | null;
   total: number;
   played: number;
   progress: number;
@@ -55,6 +57,8 @@ export type EpisodeProgress = {
 export type Watch = {
   via: string;
   scoped: boolean;
+  /** Its files are this season's: an exact match, or a title too close to be another season. */
+  season: boolean;
   ids: string[];
   name: string;
   percent: number;
@@ -101,7 +105,12 @@ export type Anime = {
   because?: { id: number; title: string; score: number; status: string } | null;
 };
 
-export type SeerrLinks = { media: string | null; search: string | null };
+export type SeerrLinks = {
+  media: string | null;
+  search: string | null;
+  /** The start of a Jellyfin item link; append the item id. */
+  jellyfin: string | null;
+};
 
 export type ListEntry = {
   entryId: number;

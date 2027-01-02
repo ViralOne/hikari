@@ -77,7 +77,7 @@ writes ever touches your `.env`.
 `PORT` and `HOST` are environment-only on purpose, because both need a restart to mean anything.
 
 `HIKARI_TOKEN` is a special case: it cannot be typed into the settings form, but once the login is on
-a Jellyfin administrator can **generate** one under Settings → API token. Letting anyone who can
+a Jellyfin administrator can **generate** one under Settings → Access → API token. Letting anyone who can
 reach the port choose the secret that guards the network-facing routes would defeat the point of
 having one, so the value is always minted by the server and never chosen by the caller. See
 [Security](security.md).
@@ -126,7 +126,8 @@ networks:
 ```
 
 Then use the internal addresses in Settings or `.env` (`http://10.0.0.13:8989`) and set
-`JELLYSEERR_PUBLIC_URL` (**Public URL** in Settings) to the address your *browser* uses, so "Open in Jellyseerr" links work.
+`JELLYSEERR_PUBLIC_URL` (**Public URL** in Settings) to the address your *browser* uses, so "Open in Jellyseerr" links work. Jellyfin has the same setting,
+`JELLYFIN_PUBLIC_URL`, for the play buttons.
 
 ### Running without Docker
 

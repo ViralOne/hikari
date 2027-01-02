@@ -64,7 +64,7 @@ your reverse proxy.
 
 ### Generating a token
 
-Once the login is on, **Settings → API token → Generate** mints one. It is 32 random bytes,
+Once the login is on, **Settings → Access → API token → Generate** mints one. It is 32 random bytes,
 base64url, stored in the settings file at mode 600 like every other secret.
 
 The value is shown **once**, at the moment it is generated. The settings screen never shows it again;
@@ -105,7 +105,7 @@ Never make `/api/` eligible for cache: those responses are personal.
 
 ## Requiring a login
 
-Set `AUTH=true`, or tick **Require a Jellyfin login** under Settings, and Hikari asks for a
+Set `AUTH=true`, or tick **Require a Jellyfin login** under Settings → Access → Login, and Hikari asks for a
 username and password before it shows anything. Jellyfin checks the password over
 `/Users/AuthenticateByName`; Hikari only ever learns whether the answer was yes, and stores no
 password of its own.

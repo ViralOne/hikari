@@ -1,0 +1,236 @@
+/* Links that used to be buttons. */
+a.nav-item,
+a.tab,
+a.card-main,
+a.ep,
+a.btn,
+a.icon-btn {
+  color: inherit;
+  text-decoration: none;
+}
+a.nav-item,
+a.icon-btn {
+  color: var(--text-dim);
+}
+a.tab {
+  color: var(--text-faint);
+}
+a.nav-item:hover {
+  color: var(--text);
+}
+a.nav-item.active,
+a.tab.active,
+a.icon-btn.active {
+  color: #cfc4ff;
+}
+a.btn.ghost {
+  color: var(--text-dim);
+}
+a.btn.primary {
+  color: #fff;
+}
+
+/* --- the search bar over Discover --- */
+
+.search-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 18px var(--gutter) 14px;
+  background: rgba(8, 8, 11, 0.95);
+}
+
+.search-row {
+  display: flex;
+  gap: 10px;
+}
+
+.search-box {
+  position: relative;
+  flex: 1;
+  max-width: 760px;
+}
+
+.search-box > .icon {
+  position: absolute;
+  left: 16px;
+  top: 15px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.search-box input {
+  width: 100%;
+  height: 48px;
+  padding: 0 84px 0 46px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hi);
+  background: var(--surface);
+  /* 16px or iOS zooms the page when the box is tapped. */
+  font-size: 16px;
+}
+.search-box input::placeholder {
+  color: #858598;
+}
+.search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+.search-box input:focus-visible {
+  border-radius: 14px;
+}
+
+.search-box kbd {
+  position: absolute;
+  right: 13px;
+  top: 12px;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hi);
+  color: var(--text-dim);
+  font: 13px/22px var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+}
+
+.search-box button {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--text-dim);
+}
+.search-box button:hover {
+  background: var(--surface-hi);
+  color: var(--text);
+}
+
+.btn.search-filters {
+  height: 48px;
+  border-radius: 14px;
+}
+.btn.search-filters.active {
+  border-color: var(--accent);
+}
+.search-filters i {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: #6b49f5;
+  color: #fff;
+  font-style: normal;
+  font-size: 12px;
+  text-align: center;
+}
+
+.filter-panel {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 170px));
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-elev);
+}
+.filter-panel[hidden] {
+  display: none;
+}
+.filter-panel label {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.filter-panel select.field {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  color: var(--text);
+}
+
+.filter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.filter-tags button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid rgba(124, 92, 255, 0.5);
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.filter-tags button:hover {
+  border-color: #a894ff;
+}
+.filter-tags .all {
+  border-color: transparent;
+  background: none;
+  color: var(--text-dim);
+}
+
+.no-results {
+  max-width: 52ch;
+  padding: 40px 0;
+}
+.no-results p {
+  margin: 6px 0 16px;
+  color: var(--text-dim);
+}
+
+.section-more {
+  margin-left: auto;
+  color: #b3a1ff;
+  font-size: 13px;
+  text-decoration: none;
+}
+.section-more:hover {
+  text-decoration: underline;
+}
+
+.hero {
+  margin: 0 var(--gutter);
+  min-height: 340px;
+  padding: 30px 34px;
+  border: none;
+  border-radius: 24px;
+}
+/* The artwork is enlarged a little, and its own corners would show inside the rounded ones. */
+.hero-bg,
+.hero-veil {
+  border-radius: inherit;
+}
+/* A hair past the edge, or a bright picture shows as a thin line around the shade. */
+.hero-veil {
+  inset: -1px;
+}
+
+@media (max-width: 900px) {
+  .search-bar {
+    top: var(--topbar);
+    padding: 12px var(--gutter) 10px;
+  }
+  .search-box kbd,
+  .search-filters span {
+    display: none;
+  }
+  .filter-panel {
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .filter-tags button {
+    min-height: 36px;
+  }
+  .hero {
+    min-height: 300px;
+    padding: 20px;
+    border-radius: 20px;
+  }
+}
